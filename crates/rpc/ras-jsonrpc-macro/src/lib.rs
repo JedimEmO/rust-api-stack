@@ -14,6 +14,8 @@
 //! * `server` (default): the handler trait and the router builder.
 //! * `client`: the client and its builder, with `build_with_transport`.
 //! * `reqwest` (default): `client`, plus the reqwest-backed `build()` on the client builder.
+//! * `reqwest-no-provider`: as `reqwest`, without the ring TLS crypto provider; the process
+//!   installs one.
 //! * `permissions`: a permission manifest built from the auth requirements, using
 //!   `ras-permission-manifest`.
 //!

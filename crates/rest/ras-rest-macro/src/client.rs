@@ -66,7 +66,7 @@ pub fn generate_client_code(service_def: &ServiceDefinition) -> proc_macro2::Tok
     } else {
         quote! {}
     };
-    let build_method = if service_def.feature_gated || cfg!(feature = "reqwest") {
+    let build_method = if service_def.feature_gated || cfg!(feature = "reqwest-no-provider") {
         quote! {
             /// Build the client using the default `ReqwestTransport`.
             ///

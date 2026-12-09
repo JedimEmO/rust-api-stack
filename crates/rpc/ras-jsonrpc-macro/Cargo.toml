@@ -18,7 +18,9 @@ proc-macro = true
 default = ["server", "reqwest"]
 server = ["axum", "ras-jsonrpc-core"]
 client = ["dep:ras-transport-core"]
-reqwest = ["client", "ras-transport-core/reqwest"]
+reqwest = ["reqwest-no-provider", "ras-transport-core/reqwest"]
+# As `reqwest`, with the TLS crypto provider left to the process; ring is not built.
+reqwest-no-provider = ["client", "ras-transport-core/reqwest-no-provider"]
 permissions = []
 
 [dependencies]
@@ -38,14 +40,14 @@ ras-jsonrpc-core = { path = "../ras-jsonrpc-core", version = "0.3.1", optional =
 
 # Client dependencies (only referenced by generated client code, gated by the
 # `client` feature — see `ras-rest-macro`/`ras-file-macro` for the same wiring).
-ras-transport-core = { path = "../../core/ras-transport-core", version = "0.2.0", optional = true }
+ras-transport-core = { path = "../../core/ras-transport-core", version = "0.2.1", optional = true }
 
 # Always needed for types
 ras-jsonrpc-types = { path = "../ras-jsonrpc-types", version = "0.3.0" }
 
 [dev-dependencies]
 tokio = { workspace = true }
-ras-transport-core = { path = "../../core/ras-transport-core", version = "0.2.0", features = ["axum-test"] }
+ras-transport-core = { path = "../../core/ras-transport-core", version = "0.2.1", features = ["axum-test"] }
 tower = { workspace = true }
 rand = { workspace = true }
 ras-identity-session = { path = "../../identity/ras-identity-session", version = "0.4.0" }

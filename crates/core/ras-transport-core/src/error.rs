@@ -87,7 +87,7 @@ impl TransportError {
     }
 }
 
-#[cfg(feature = "reqwest")]
+#[cfg(feature = "reqwest-no-provider")]
 impl From<reqwest::Error> for TransportError {
     fn from(err: reqwest::Error) -> Self {
         // Timeouts get their own variant (the per-request timeout this crate

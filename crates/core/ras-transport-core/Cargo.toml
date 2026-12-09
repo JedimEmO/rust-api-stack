@@ -1,6 +1,6 @@
 [package]
 name = "ras-transport-core"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.95"
 description = "HTTP transport for generated Rust API Stack clients: reqwest in production, axum-test in tests"
@@ -28,7 +28,10 @@ serde_urlencoded = { workspace = true }
 thiserror = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-reqwest = { workspace = true, optional = true }
+# Not the workspace entry: that one selects `rustls-tls`, and with it the ring crypto
+# provider. Here the provider is chosen by the `reqwest` feature below, so
+# `reqwest-no-provider` can leave it out. The Mozilla root certificates stay in both.
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "stream", "http2", "charset", "rustls-tls-webpki-roots-no-provider"], optional = true }
 axum-test = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 tokio-util = { workspace = true, optional = true }
@@ -46,6 +49,10 @@ serde = { workspace = true }
 
 [features]
 default = []
-reqwest = ["dep:reqwest"]
+# `ReqwestTransport` with rustls and the ring crypto provider compiled in.
+reqwest = ["reqwest-no-provider", "reqwest/rustls-tls"]
+# `ReqwestTransport` without a crypto provider: rustls uses the one the process
+# installed with `CryptoProvider::install_default`, and ring is not a dependency.
+reqwest-no-provider = ["dep:reqwest"]
 fs = ["dep:tokio", "dep:tokio-util"]
 axum-test = ["dep:axum-test"]

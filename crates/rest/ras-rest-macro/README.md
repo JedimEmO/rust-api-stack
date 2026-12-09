@@ -112,6 +112,7 @@ The macro crate's features choose what it generates:
 | `server` | yes | The handler trait, the router builder and the OpenAPI functions. |
 | `client` | through `reqwest` | The client, with `build_with_transport(...)`. |
 | `reqwest` | yes | `client`, plus the reqwest-backed `build()`. |
+| `reqwest-no-provider` | no | As `reqwest`, without the ring TLS crypto provider; the process installs one. |
 | `permissions` | no | A permission manifest, using `ras-permission-manifest`. |
 
 Most projects put the definition in a shared API crate,
