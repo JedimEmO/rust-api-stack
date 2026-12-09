@@ -6,6 +6,20 @@ Each crate has its own version;
 
 ## [Unreleased]
 
+## 2026-12-09
+
+| Crate | Version |
+| --- | --- |
+| `ras-auth-core` | 0.3.1 |
+| `ras-file-macro` | 0.3.1 |
+| `ras-identity-oidc` | 0.1.0, new |
+| `ras-identity-session` | 0.4.1 |
+| `ras-jsonrpc-core` | 0.3.1 |
+| `ras-jsonrpc-macro` | 0.4.1 |
+| `ras-jwt-core` | 0.1.0, new |
+| `ras-rest-macro` | 0.4.1 |
+| `ras-transport-core` | 0.2.1 |
+
 ### Added
 
 - `ras-auth-core` 0.3.1: `AuthProvider::authenticate_request(token, &http::Extensions)`.
