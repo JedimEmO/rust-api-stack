@@ -1,0 +1,59 @@
+[package]
+name = "ras-identity-oidc"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "OpenID Connect sign-in with discovery, PKCE and id_token signature verification through JWKS"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/JedimEmO/rust-api-stack"
+homepage = "https://github.com/JedimEmO/rust-api-stack"
+readme = "README.md"
+categories = ["authentication", "web-programming"]
+keywords = ["oidc", "openid", "jwks", "auth", "identity"]
+
+[package.metadata.docs.rs]
+no-default-features = true
+features = ["rust-crypto", "reqwest-no-provider"]
+
+[features]
+default = ["rust-crypto"]
+# Signature verification from the RustCrypto crates. Pure Rust.
+rust-crypto = ["ras-jwt-core/rust-crypto"]
+# Signature verification from aws-lc-rs. Takes precedence over `rust-crypto`.
+aws-lc-rs = ["ras-jwt-core/aws-lc-rs"]
+# `ReqwestHttpClient`, with rustls and the ring crypto provider compiled in.
+reqwest = ["reqwest-no-provider", "ras-jwt-core/reqwest"]
+# `ReqwestHttpClient` without a crypto provider compiled in.
+reqwest-no-provider = ["ras-jwt-core/reqwest-no-provider"]
+
+[dependencies]
+ras-identity-core = { path = "../../core/ras-identity-core", version = "0.1.1" }
+ras-jwt-core = { path = "../../core/ras-jwt-core", version = "0.1.0", default-features = false }
+
+async-trait = { workspace = true }
+base64 = { workspace = true }
+http = { workspace = true }
+rand = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_urlencoded = { workspace = true }
+sha2 = { workspace = true }
+subtle = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+axum = { workspace = true }
+hmac = { workspace = true }
+ras-identity-session = { path = "../ras-identity-session", version = "0.4.1", default-features = false }
+tokio = { workspace = true, features = ["test-util"] }
+
+[[test]]
+name = "reqwest_login"
+required-features = ["reqwest"]
+
+[[test]]
+name = "dex_login"
+required-features = ["reqwest"]

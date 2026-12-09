@@ -14,8 +14,12 @@ how a user proves who they are, and how that proof becomes a token.
   and `UserPermissions`, which maps a verified identity to permissions.
 - `ras-identity-local` verifies usernames and passwords against Argon2id hashes held in memory.
 - `ras-identity-oauth2` runs the OAuth2 authorization-code flow with PKCE, state and login-CSRF binding.
-- `ras-identity-session` issues and verifies HMAC-signed JWTs,
+- `ras-identity-oidc` signs in through an OpenID Connect provider:
+  discovery, PKCE, and an `id_token` whose signature is verified against the provider's JWKS.
+  [Signing in with OpenID Connect](openid-connect.md) walks through it.
+- `ras-identity-session` issues and verifies JWTs, signed with HMAC or with an Ed25519 or ECDSA key,
   and its `JwtAuthProvider` implements `AuthProvider` on top of them.
+- `ras-jwt-core` holds the asymmetric part: signing keys, the JWKS document, and validation against it.
 
 ## Typical flow
 
@@ -44,7 +48,7 @@ let app = UserServiceBuilder::new(UserServiceImpl)
 A subject is only unique within the identity provider that verified it,
 so the session service puts the provider ID in front of it.
 The user ID is `"<provider_id>:<subject>"`,
-such as `local:alice` or `oauth2:google:1234`.
+such as `local:alice`, `oauth2:google:1234` or `oidc:google:1234`.
 It is the JWT `sub` claim, and the `user_id` your handlers receive on `AuthenticatedUser`.
 Key ownership and per-user data on it, never on the bare subject or username;
 otherwise a user at one provider can reach the data of a namesake at another.
@@ -77,6 +81,14 @@ A restart logs every user out,
 and a second instance rejects tokens the first one issued.
 Turn the setting off to accept any valid, unexpired token on any instance,
 at the cost of revocation: a token then stays valid until it expires.
+
+## Several services
+
+The session registry and the HMAC secret both assume that one service issues and verifies.
+When other services verify the tokens too, sign with an asymmetric key:
+the issuer keeps the private key and publishes the public ones as a JWKS document,
+and each other service verifies with a `SessionValidator`.
+[Asymmetric sessions and JWKS](asymmetric-sessions.md) sets that up and covers key rotation.
 
 ## Permissions
 
