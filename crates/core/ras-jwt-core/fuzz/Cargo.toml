@@ -1,0 +1,38 @@
+[package]
+name = "ras-jwt-core-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+ras-jwt-core = { path = ".." }
+base64 = "0.22"
+serde_json = "1.0"
+
+[[bin]]
+name = "parse_token"
+path = "fuzz_targets/parse_token.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "validate_token"
+path = "fuzz_targets/validate_token.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_jwks"
+path = "fuzz_targets/parse_jwks.rs"
+test = false
+doc = false
+bench = false
+
+# Not a member of the repository workspace: cargo-fuzz builds with its own flags.
+[workspace]

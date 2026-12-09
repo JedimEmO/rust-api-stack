@@ -106,6 +106,30 @@ impl SessionConfig {
         Ok(config)
     }
 
+    /// Build a config for a service that signs with a [`crate::KeyRing`], for
+    /// [`crate::SessionService::with_key_ring`].
+    ///
+    /// `jwt_secret` is empty and `algorithm` is ignored: the key ring's signing key
+    /// decides the algorithm. [`crate::SessionService::new`] refuses this config, so an
+    /// asymmetric setup can never fall back to HMAC with an empty secret.
+    pub fn new_asymmetric(
+        issuer: impl Into<String>,
+        audience: impl Into<String>,
+    ) -> Result<Self, SessionError> {
+        let config = Self {
+            jwt_secret: String::new(),
+            jwt_ttl: Duration::hours(24),
+            enforce_active_sessions: true,
+            algorithm: JwtAlgorithm::HS256,
+            iss: Some(issuer.into()),
+            aud: Some(audience.into()),
+            require_iss_aud: true,
+            max_sessions_per_user: DEFAULT_MAX_SESSIONS_PER_USER,
+        };
+        config.validate_without_secret()?;
+        Ok(config)
+    }
+
     /// Explicit opt-out from the `iss`/`aud` requirement. Only for
     /// single-service deployments where the secret is never shared.
     pub fn allow_unscoped_tokens(mut self) -> Self {
@@ -134,7 +158,12 @@ impl SessionConfig {
 
     pub fn validate(&self) -> Result<(), SessionError> {
         validate_jwt_secret(&self.jwt_secret)?;
+        self.validate_without_secret()
+    }
 
+    /// Every check of [`SessionConfig::validate`] except the one on `jwt_secret`,
+    /// which a service that signs with a key ring does not use.
+    pub(crate) fn validate_without_secret(&self) -> Result<(), SessionError> {
         if self.jwt_ttl <= Duration::zero() {
             return Err(SessionError::InvalidConfig(
                 "jwt_ttl must be positive".to_string(),

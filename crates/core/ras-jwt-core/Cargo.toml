@@ -1,0 +1,57 @@
+[package]
+name = "ras-jwt-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Asymmetric JWT signing, JWKS publishing and JWKS-based validation with the algorithm pinned per key"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/JedimEmO/rust-api-stack"
+homepage = "https://github.com/JedimEmO/rust-api-stack"
+readme = "README.md"
+categories = ["authentication", "cryptography", "web-programming"]
+keywords = ["jwt", "jwks", "jose", "auth", "eddsa"]
+
+[package.metadata.docs.rs]
+# One crypto backend plus the optional adapters; `aws-lc-rs` needs a C toolchain.
+no-default-features = true
+features = ["rust-crypto", "axum", "reqwest-no-provider"]
+
+[features]
+default = ["rust-crypto"]
+# Signatures from the RustCrypto crates. Pure Rust.
+rust-crypto = ["jsonwebtoken/rust_crypto"]
+# Signatures from aws-lc-rs. Takes precedence over `rust-crypto` when both are enabled.
+aws-lc-rs = ["jsonwebtoken/aws_lc_rs"]
+# `jwks_router`, an axum route that serves a key ring's JWKS document.
+axum = ["dep:axum"]
+# `ReqwestHttpClient` with rustls and the ring crypto provider compiled in.
+reqwest = ["reqwest-no-provider", "reqwest/rustls-tls"]
+# `ReqwestHttpClient` without a crypto provider: rustls uses the one the process
+# installed with `CryptoProvider::install_default`, and ring is not a dependency.
+reqwest-no-provider = ["dep:reqwest"]
+
+[dependencies]
+async-trait = { workspace = true }
+base64 = { workspace = true }
+http = { workspace = true }
+jsonwebtoken = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+axum = { workspace = true, optional = true }
+# Not the workspace entry: that one selects `rustls-tls`, and with it the ring crypto
+# provider. Here the provider is chosen by the `reqwest` feature above.
+reqwest = { version = "0.12", default-features = false, features = ["http2", "charset", "rustls-tls-webpki-roots-no-provider"], optional = true }
+
+[dev-dependencies]
+axum-test = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+hmac = { workspace = true }
+sha2 = { workspace = true }
+
+[[test]]
+name = "jwks_route"
+required-features = ["axum"]

@@ -2,6 +2,7 @@ use crate::jwt::{decode_jwt, encode_jwt};
 use crate::{CLOCK_SKEW_LEEWAY_SECS, JwtClaims, SessionConfig, SessionError};
 use chrono::Utc;
 use ras_identity_core::{IdentityError, IdentityProvider, UserPermissions};
+use ras_jwt_core::{JwtValidator, KeyRing, SignatureAlgorithm, Validation};
 use std::collections::HashMap;
 use std::sync::{
     Arc,
@@ -25,18 +26,67 @@ pub struct SessionService {
     created_at: Instant,
     /// Seconds since `created_at` at which the next lazy sweep is due.
     next_lazy_cleanup: AtomicU64,
+    /// Set when the service signs with asymmetric keys; `None` means HMAC.
+    asymmetric: Option<AsymmetricKeys>,
+}
+
+struct AsymmetricKeys {
+    ring: Arc<KeyRing>,
+    /// Verifies signatures against the ring. The claims are checked by
+    /// `verify_session`, with the same rules as for HMAC tokens.
+    validator: JwtValidator,
 }
 impl SessionService {
     pub fn new(config: SessionConfig) -> Result<Self, SessionError> {
         config.validate()?;
-        Ok(Self {
+        Ok(Self::new_unchecked(config))
+    }
+
+    /// Build a service that signs sessions with the key ring's signing key.
+    ///
+    /// Tokens carry the signing key's `kid` and algorithm in their header.
+    /// `verify_session` accepts a token from any key the ring publishes, under that
+    /// key's algorithm only, so tokens of a rotated-out key keep working until
+    /// [`KeyRing::retire`] removes it. Rotate through the same `Arc<KeyRing>` while the
+    /// service runs.
+    ///
+    /// `config.jwt_secret` and `config.algorithm` are not used; build the config with
+    /// [`SessionConfig::new_asymmetric`]. HMAC tokens are refused by a service built
+    /// this way, whatever secret they were signed with.
+    pub fn with_key_ring(config: SessionConfig, ring: Arc<KeyRing>) -> Result<Self, SessionError> {
+        config.validate_without_secret()?;
+        // Issuer and audience are checked by `verify_session`; this validation only
+        // carries the algorithm allow-list for the signature check. The keys are the
+        // ring's own, each pinned to its algorithm, so every algorithm a signing key
+        // can have is allowed: a narrower list would refuse the tokens this service
+        // signs with such a key.
+        let validation = Validation::new(
+            config.iss.clone().unwrap_or_default(),
+            config.aud.clone().unwrap_or_default(),
+        )
+        .with_algorithms(SignatureAlgorithm::ALL.iter().copied());
+        let validator = JwtValidator::new(ring.clone(), validation);
+        let mut service = Self::new_unchecked(config);
+        service.asymmetric = Some(AsymmetricKeys { ring, validator });
+        Ok(service)
+    }
+
+    fn new_unchecked(config: SessionConfig) -> Self {
+        Self {
             config,
             providers: Arc::new(RwLock::new(HashMap::new())),
             active_sessions: Arc::new(RwLock::new(HashMap::new())),
             permissions_provider: None,
             created_at: Instant::now(),
             next_lazy_cleanup: AtomicU64::new(0),
-        })
+            asymmetric: None,
+        }
+    }
+
+    /// The key ring this service signs with, when it was built by
+    /// [`SessionService::with_key_ring`].
+    pub fn key_ring(&self) -> Option<&Arc<KeyRing>> {
+        self.asymmetric.as_ref().map(|keys| &keys.ring)
     }
 
     /// Lazy fallback sweep: prunes expired sessions at most once per
@@ -169,7 +219,10 @@ impl SessionService {
             sessions.insert(jti.clone(), claims.clone());
         }
 
-        let token = encode_jwt(&claims, &self.config.jwt_secret, self.config.algorithm)?;
+        let token = match &self.asymmetric {
+            Some(keys) => keys.ring.sign(&claims).map_err(crate::jwt_error)?,
+            None => encode_jwt(&claims, &self.config.jwt_secret, self.config.algorithm)?,
+        };
 
         Ok(token)
     }
@@ -177,37 +230,22 @@ impl SessionService {
     pub async fn verify_session(&self, token: &str) -> Result<JwtClaims, SessionError> {
         self.maybe_lazy_cleanup().await;
 
-        let claims =
-            decode_jwt::<JwtClaims>(token, &self.config.jwt_secret, self.config.algorithm)?;
+        let claims = match &self.asymmetric {
+            Some(keys) => keys
+                .validator
+                .verify_signature(token)
+                .await
+                .and_then(|verified| verified.claims::<JwtClaims>())
+                .map_err(crate::jwt_error)?,
+            None => decode_jwt::<JwtClaims>(token, &self.config.jwt_secret, self.config.algorithm)?,
+        };
 
-        let now = Utc::now().timestamp();
-        if claims.exp <= now {
-            return Err(SessionError::TokenExpired);
-        }
-
-        // Time-validity guards (S4): a token issued or valid only in the
-        // future (beyond clock-skew leeway) is not accepted.
-        if claims.iat > now + CLOCK_SKEW_LEEWAY_SECS {
-            return Err(SessionError::InvalidSession);
-        }
-        if let Some(nbf) = claims.nbf
-            && nbf > now + CLOCK_SKEW_LEEWAY_SECS
-        {
-            return Err(SessionError::InvalidSession);
-        }
-
-        // Cross-service confused-deputy guard: reject tokens minted for a
-        // different issuer/audience when this service configures them.
-        if let Some(expected_iss) = &self.config.iss
-            && claims.iss.as_deref() != Some(expected_iss.as_str())
-        {
-            return Err(SessionError::InvalidSession);
-        }
-        if let Some(expected_aud) = &self.config.aud
-            && claims.aud.as_deref() != Some(expected_aud.as_str())
-        {
-            return Err(SessionError::InvalidSession);
-        }
+        check_claims(
+            &claims,
+            self.config.iss.as_deref(),
+            self.config.aud.as_deref(),
+            Utc::now().timestamp(),
+        )?;
 
         if self.config.enforce_active_sessions {
             let sessions = self.active_sessions.read().await;
@@ -263,6 +301,45 @@ impl SessionService {
         sessions.retain(|_, claims| claims.exp > now);
         before - sessions.len()
     }
+}
+
+/// The claim checks of `verify_session`: expiry without leeway, `iat` and `nbf` with
+/// [`CLOCK_SKEW_LEEWAY_SECS`], and the issuer and audience when one is expected.
+fn check_claims(
+    claims: &JwtClaims,
+    expected_iss: Option<&str>,
+    expected_aud: Option<&str>,
+    now: i64,
+) -> Result<(), SessionError> {
+    if claims.exp <= now {
+        return Err(SessionError::TokenExpired);
+    }
+
+    // Time-validity guards (S4): a token issued or valid only in the
+    // future (beyond clock-skew leeway) is not accepted.
+    if claims.iat > now + CLOCK_SKEW_LEEWAY_SECS {
+        return Err(SessionError::InvalidSession);
+    }
+    if let Some(nbf) = claims.nbf
+        && nbf > now + CLOCK_SKEW_LEEWAY_SECS
+    {
+        return Err(SessionError::InvalidSession);
+    }
+
+    // Cross-service confused-deputy guard: reject tokens minted for a
+    // different issuer/audience when this service configures them.
+    if let Some(expected_iss) = expected_iss
+        && claims.iss.as_deref() != Some(expected_iss)
+    {
+        return Err(SessionError::InvalidSession);
+    }
+    if let Some(expected_aud) = expected_aud
+        && claims.aud.as_deref() != Some(expected_aud)
+    {
+        return Err(SessionError::InvalidSession);
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
