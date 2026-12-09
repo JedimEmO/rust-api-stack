@@ -13,7 +13,7 @@ pub(super) fn generate_auth_check(auth: &AuthRequirement) -> TokenStream {
             // cookie that fails CSRF on an unsafe method), Some(user) otherwise.
             // The caller is surfaced through FileRequestContext::new below.
             let user: Option<::ras_auth_core::AuthenticatedUser> =
-                ::ras_auth_core::resolve_caller(method, &parts.headers, &state.4, state.1.as_deref())
+                ::ras_auth_core::resolve_caller_with_extensions(method, &parts.headers, &parts.extensions, &state.4, state.1.as_deref())
                     .await
                     .into_authenticated();
         },
@@ -32,7 +32,7 @@ pub(super) fn generate_auth_check(auth: &AuthRequirement) -> TokenStream {
                 return __ras_file_error_response(::ras_file_core::FileError::Forbidden);
             }
 
-            let user = match auth_provider.authenticate(auth_credential.token().to_string()).await {
+            let user = match auth_provider.authenticate_request(auth_credential.token().to_string(), &parts.extensions).await {
                 Ok(user) => Some(user),
                 Err(_) => return __ras_file_error_response(::ras_file_core::FileError::Unauthorized),
             };

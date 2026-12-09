@@ -138,15 +138,16 @@ pub fn generate_static_routes(
                 .route(#docs_path, ::axum::routing::get({
                     let auth_provider = auth_provider.clone();
                     let auth_transport = auth_transport.clone();
-                    move |headers: ::axum::http::HeaderMap| {
+                    move |headers: ::axum::http::HeaderMap, __ras_extensions: ::axum::http::Extensions| {
                         let auth_provider = auth_provider.clone();
                         let auth_transport = auth_transport.clone();
                         async move {
                             use ::axum::response::IntoResponse;
                             let __ras_docs_groups: Vec<Vec<String>> = Vec::new();
-                            match ras_auth_core::authorize_request(
+                            match ras_auth_core::authorize_request_with_extensions(
                                 "GET",
                                 &headers,
+                                &__ras_extensions,
                                 &auth_transport,
                                 auth_provider.as_deref(),
                                 &__ras_docs_groups,
@@ -160,15 +161,16 @@ pub fn generate_static_routes(
                 .route(#openapi_path, ::axum::routing::get({
                     let auth_provider = auth_provider.clone();
                     let auth_transport = auth_transport.clone();
-                    move |headers: ::axum::http::HeaderMap| {
+                    move |headers: ::axum::http::HeaderMap, __ras_extensions: ::axum::http::Extensions| {
                         let auth_provider = auth_provider.clone();
                         let auth_transport = auth_transport.clone();
                         async move {
                             use ::axum::response::IntoResponse;
                             let __ras_docs_groups: Vec<Vec<String>> = Vec::new();
-                            match ras_auth_core::authorize_request(
+                            match ras_auth_core::authorize_request_with_extensions(
                                 "GET",
                                 &headers,
+                                &__ras_extensions,
                                 &auth_transport,
                                 auth_provider.as_deref(),
                                 &__ras_docs_groups,

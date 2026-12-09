@@ -50,6 +50,9 @@ pub(crate) struct EndpointDefinition {
     /// When `true`, the handler receives the request `HeaderMap` as an extra
     /// parameter (immediately after the caller/user, before path params).
     pub(crate) with_headers: bool,
+    /// When `true`, the handler receives the request `Extensions` as an extra
+    /// parameter (after the headers when both are set, before path params).
+    pub(crate) with_extensions: bool,
     pub(crate) examples: Vec<EndpointExample>,
 }
 

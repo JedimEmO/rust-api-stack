@@ -69,7 +69,8 @@ mod static_hosting;
 ///   caller.
 ///
 /// Handler arguments come in this order: the caller or user, the headers when `headers: true`,
-/// the path parameters, the query parameters, and the body.
+/// the extensions when `extensions: true`, the path parameters, the query parameters, and the
+/// body.
 ///
 /// # Request bodies and `Content-Type`
 ///
@@ -107,6 +108,8 @@ mod static_hosting;
 ///   unredacted (it contains the caller's `Authorization`, `Cookie` and CSRF headers), so do not
 ///   log or forward it as it is; `ras_auth_core::redact_sensitive_headers_for_auth_transport`
 ///   removes them.
+/// * `extensions: true`: passes a clone of the request's `axum::http::Extensions` to the handler,
+///   after the headers. It holds what tower and axum layers around the router inserted.
 /// * `examples: [...]`: request examples with their response or error, in the OpenAPI document.
 /// * `version: label` and `versions: [...]`: see below.
 ///

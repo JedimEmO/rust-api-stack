@@ -98,9 +98,10 @@ pub(super) fn generate_http_methods(service_def: &ServiceDefinition) -> proc_mac
                                 use axum::response::IntoResponse;
                                 let __ras_headers = __ras_req.headers().clone();
                                 let __ras_empty: Vec<Vec<String>> = Vec::new();
-                                match ras_jsonrpc_core::authorize_request(
+                                match ras_jsonrpc_core::authorize_request_with_extensions(
                                     "GET",
                                     &__ras_headers,
+                                    __ras_req.extensions(),
                                     &__ras_docs_service.auth_transport,
                                     __ras_docs_service.auth_provider.as_deref(),
                                     &__ras_empty,
@@ -184,7 +185,7 @@ pub(super) fn generate_http_methods(service_def: &ServiceDefinition) -> proc_mac
                     // Clone into the handler so the outer `service` survives for
                     // the (optional) docs auth gate below.
                     let service = service.clone();
-                    move |headers: axum::http::HeaderMap, body: String| {
+                    move |headers: axum::http::HeaderMap, extensions: axum::http::Extensions, body: String| {
                     let service = service.clone();
                     async move {
                         use axum::response::IntoResponse;
@@ -192,7 +193,7 @@ pub(super) fn generate_http_methods(service_def: &ServiceDefinition) -> proc_mac
                         // Reject a non-`application/json` body with 415 before parsing.
                         #content_type_gate
 
-                        let (response, notification) = service.handle_request(headers, body).await;
+                        let (response, notification) = service.handle_request(headers, extensions, body).await;
 
                         // Determine HTTP status code based on JSON-RPC error code
                         // Map authentication/authorization errors to appropriate HTTP status codes
@@ -258,7 +259,7 @@ pub(super) fn generate_http_methods(service_def: &ServiceDefinition) -> proc_mac
             /// Returns the response and whether the request was a notification,
             /// which gets no response. A body that does not parse, or a request
             /// with the wrong `jsonrpc` version, is never treated as one.
-            async fn handle_request(&self, headers: axum::http::HeaderMap, body: String) -> (ras_jsonrpc_types::JsonRpcResponse, bool) {
+            async fn handle_request(&self, headers: axum::http::HeaderMap, extensions: axum::http::Extensions, body: String) -> (ras_jsonrpc_types::JsonRpcResponse, bool) {
                 let request: ras_jsonrpc_types::JsonRpcRequest = match serde_json::from_str(&body) {
                     Ok(req) => req,
                     Err(__ras_json_err) => {
@@ -280,10 +281,10 @@ pub(super) fn generate_http_methods(service_def: &ServiceDefinition) -> proc_mac
                 }
 
                 let notification = request.is_notification();
-                (self.handle_parsed_request(headers, request).await, notification)
+                (self.handle_parsed_request(headers, extensions, request).await, notification)
             }
 
-            async fn handle_parsed_request(&self, headers: axum::http::HeaderMap, request: ras_jsonrpc_types::JsonRpcRequest) -> ras_jsonrpc_types::JsonRpcResponse {
+            async fn handle_parsed_request(&self, headers: axum::http::HeaderMap, extensions: axum::http::Extensions, request: ras_jsonrpc_types::JsonRpcRequest) -> ras_jsonrpc_types::JsonRpcResponse {
                 let request_id = request.id.clone();
 
                 // Resolve the credential to Ok(Some/None) or Err(error response), then
@@ -305,7 +306,7 @@ pub(super) fn generate_http_methods(service_def: &ServiceDefinition) -> proc_mac
                                     request_id.clone(),
                                 ))
                             } else {
-                                match auth_provider.authenticate(credential.token().to_string()).await {
+                                match auth_provider.authenticate_request(credential.token().to_string(), &extensions).await {
                                     Ok(user) => Ok(Some(user)),
                                     Err(ras_jsonrpc_core::AuthError::TokenExpired) => {
                                         Err(ras_jsonrpc_types::JsonRpcResponse::error(

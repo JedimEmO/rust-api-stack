@@ -39,7 +39,10 @@ pub(super) fn generate_legacy_handler_body(
     let mut canonical_args = rest_canonical_args_from_parts(endpoint, &canonical_parts_ident);
 
     // Opt-in request headers, inserted before the auth arg is prepended below so
-    // the final order is [caller/user?, headers, path.., query.., body?].
+    // the final order is [caller/user?, headers?, extensions?, path.., query.., body?].
+    if endpoint.with_extensions {
+        canonical_args.insert(0, quote! { __ras_extensions.clone() });
+    }
     if endpoint.with_headers {
         canonical_args.insert(0, quote! { headers.clone() });
     }
@@ -114,9 +117,10 @@ pub(super) fn generate_legacy_handler_body(
             // Best-effort authentication for an OPTIONAL_AUTH route — never
             // rejected: resolves to Caller::Anonymous for a missing/invalid
             // credential, Caller::Authenticated for a valid one.
-            let caller = ras_auth_core::resolve_caller(
+            let caller = ras_auth_core::resolve_caller_with_extensions(
                 #method,
                 &headers,
+                &__ras_extensions,
                 &auth_transport,
                 auth_provider.as_deref(),
             ).await;
@@ -128,9 +132,10 @@ pub(super) fn generate_legacy_handler_body(
         AuthRequirement::WithPermissions(_) => quote! {
             // Authenticate and authorize: credential → CSRF → authenticate
             // → OR-of-AND permission groups (shared ras-auth-core pipeline)
-            let user = match ras_auth_core::authorize_request(
+            let user = match ras_auth_core::authorize_request_with_extensions(
                 #method,
                 &headers,
+                &__ras_extensions,
                 &auth_transport,
                 auth_provider.as_deref(),
                 &required_permission_groups,

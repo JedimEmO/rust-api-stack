@@ -220,7 +220,7 @@ pub(super) fn generate_query_struct(
 /// Generated handler signature plus the prelude that unwraps fallible
 /// extractors inside the handler body.
 pub(super) struct AxumHandlerParts {
-    /// Closure parameter list (`headers`, path/query extractors, raw request).
+    /// Closure parameter list (`headers`, extensions, path/query extractors, raw request).
     pub(super) extractors: proc_macro2::TokenStream,
     /// Emitted at the top of the handler body. Path and query extractors are
     /// taken as `Result<_, Rejection>` so the axum default rejection body —
@@ -242,6 +242,9 @@ pub(super) fn generate_axum_handler(
     let mut prelude = Vec::new();
 
     extractors.push(quote! { headers: axum::http::HeaderMap });
+    // Cloned from the request parts. The auth provider reads it, and so does the
+    // handler of an endpoint declared with `extensions: true`.
+    extractors.push(quote! { __ras_extensions: axum::http::Extensions });
 
     if !path_params.is_empty() {
         let path_param_types = path_params.iter().map(|param| &param.param_type);

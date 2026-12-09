@@ -223,6 +223,7 @@ POST WITH_PERMISSIONS(["admin"]) devices/{id: String}(Telemetry) -> Ack {
 | --- | --- |
 | `body_limit: <bytes>` | Overrides the service body limit for this endpoint. |
 | `headers: true` | Passes the request's `axum::http::HeaderMap` to the handler. |
+| `extensions: true` | Passes the request's `axum::http::Extensions` to the handler. |
 | `version: label` | The current version label; see [Versioning](#versioning). |
 | `versions: [...]` | Legacy routes; see [Versioning](#versioning). |
 | `examples: [...]` | Request examples; see [Examples](#examples). |
@@ -233,6 +234,14 @@ It is how a handler reads a custom device header without a separate tower layer.
 The map is *unredacted*: it still contains the caller's `Authorization`, `Cookie` and CSRF headers,
 so do not log it or forward it upstream as it is;
 `ras_auth_core::redact_sensitive_headers_for_auth_transport` removes them.
+
+With `extensions: true`, the handler receives a clone of the request's extensions,
+after the headers when both are on.
+Extensions hold what the tower and axum layers around the router inserted,
+such as the peer identity from a mutual-TLS handshake.
+A client cannot set them, so they are the place for facts the server established itself.
+The auth provider sees the same extensions on every endpoint, with or without this option;
+see [Reading request extensions](https://github.com/JedimEmO/rust-api-stack/blob/master/crates/core/ras-auth-core/README.md#reading-request-extensions).
 
 ### Examples
 
@@ -358,6 +367,7 @@ The macro generates `UserServiceTrait`, an `async_trait` trait with one method p
 so the implementation needs `#[async_trait::async_trait]` too.
 Each method returns `RestResult<T>`, an alias for `Result<RestResponse<T>, RestError>`.
 Arguments come in this order: the caller or user, the headers when `headers: true`,
+the extensions when `extensions: true`,
 the path parameters, the query parameters, and the body as `request`.
 
 ```rust,ignore

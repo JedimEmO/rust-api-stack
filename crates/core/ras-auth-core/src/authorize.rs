@@ -8,7 +8,7 @@ use crate::{
     AuthError, AuthProvider, AuthTransportConfig, AuthenticatedUser, Caller,
     extract_auth_credential, validate_csrf_for_credential,
 };
-use http::HeaderMap;
+use http::{Extensions, HeaderMap};
 
 /// Why [`authorize_request`] rejected a request.
 #[derive(Debug)]
@@ -93,6 +93,33 @@ pub async fn authorize_request<P>(
 where
     P: AuthProvider + ?Sized,
 {
+    authorize_request_with_extensions(
+        method,
+        headers,
+        &Extensions::new(),
+        auth_transport,
+        auth_provider,
+        required_permission_groups,
+    )
+    .await
+}
+
+/// [`authorize_request`] for a caller that holds the request's extensions.
+///
+/// The steps and results are the same. The provider is called through
+/// [`AuthProvider::authenticate_request`] with `extensions`, so it can read what a
+/// tower or axum layer attached to the request. The generated servers use this variant.
+pub async fn authorize_request_with_extensions<P>(
+    method: &str,
+    headers: &HeaderMap,
+    extensions: &Extensions,
+    auth_transport: &AuthTransportConfig,
+    auth_provider: Option<&P>,
+    required_permission_groups: &[Vec<String>],
+) -> Result<AuthenticatedUser, AuthorizeError>
+where
+    P: AuthProvider + ?Sized,
+{
     let credential = extract_auth_credential(headers, auth_transport)
         .map_err(|_| AuthorizeError::MissingCredential)?;
 
@@ -102,7 +129,7 @@ where
     let provider = auth_provider.ok_or(AuthorizeError::NoAuthProvider)?;
 
     let user = provider
-        .authenticate(credential.token().to_string())
+        .authenticate_request(credential.token().to_string(), extensions)
         .await
         .map_err(AuthorizeError::AuthenticationFailed)?;
 
@@ -135,6 +162,31 @@ pub async fn resolve_caller<P>(
 where
     P: AuthProvider + ?Sized,
 {
+    resolve_caller_with_extensions(
+        method,
+        headers,
+        &Extensions::new(),
+        auth_transport,
+        auth_provider,
+    )
+    .await
+}
+
+/// [`resolve_caller`] for a caller that holds the request's extensions.
+///
+/// The steps and results are the same. The provider is called through
+/// [`AuthProvider::authenticate_request`] with `extensions`. The generated servers use
+/// this variant.
+pub async fn resolve_caller_with_extensions<P>(
+    method: &str,
+    headers: &HeaderMap,
+    extensions: &Extensions,
+    auth_transport: &AuthTransportConfig,
+    auth_provider: Option<&P>,
+) -> Caller
+where
+    P: AuthProvider + ?Sized,
+{
     let Ok(credential) = extract_auth_credential(headers, auth_transport) else {
         return Caller::Anonymous;
     };
@@ -147,7 +199,10 @@ where
         return Caller::Anonymous;
     };
 
-    match provider.authenticate(credential.token().to_string()).await {
+    match provider
+        .authenticate_request(credential.token().to_string(), extensions)
+        .await
+    {
         Ok(user) => Caller::Authenticated(user),
         Err(_) => Caller::Anonymous,
     }
@@ -333,5 +388,116 @@ mod tests {
             panic!("expected authenticated caller");
         };
         assert_eq!(user.user_id, "u");
+    }
+
+    /// Accepts a token only for the peer a layer attached to the request.
+    struct PeerBoundProvider;
+
+    #[derive(Clone)]
+    struct Peer(&'static str);
+
+    impl AuthProvider for PeerBoundProvider {
+        fn authenticate(&self, _token: String) -> AuthFuture<'_> {
+            Box::pin(async { Err(AuthError::InvalidToken) })
+        }
+
+        fn authenticate_request<'a>(
+            &'a self,
+            token: String,
+            extensions: &'a Extensions,
+        ) -> AuthFuture<'a> {
+            Box::pin(async move {
+                match extensions.get::<Peer>() {
+                    Some(Peer(peer)) if token == "good" => Ok(AuthenticatedUser {
+                        user_id: (*peer).to_string(),
+                        permissions: HashSet::new(),
+                        metadata: None,
+                    }),
+                    _ => Err(AuthError::InvalidToken),
+                }
+            })
+        }
+    }
+
+    fn bearer(token: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
+        headers
+    }
+
+    #[tokio::test]
+    async fn authenticate_request_defaults_to_authenticate() {
+        let mut extensions = Extensions::new();
+        extensions.insert(Peer("gateway"));
+
+        let user = StaticProvider
+            .authenticate_request("good".to_string(), &extensions)
+            .await
+            .unwrap();
+        assert_eq!(user.user_id, "u");
+        assert!(matches!(
+            StaticProvider
+                .authenticate_request("bad".to_string(), &extensions)
+                .await,
+            Err(AuthError::InvalidToken)
+        ));
+
+        // The extension-aware entry points give the same result for such a provider.
+        let transport = AuthTransportConfig::default();
+        let user = authorize_request_with_extensions(
+            "POST",
+            &bearer("good"),
+            &extensions,
+            &transport,
+            Some(&StaticProvider),
+            &groups(&[&["read"]]),
+        )
+        .await
+        .unwrap();
+        assert_eq!(user.user_id, "u");
+    }
+
+    #[tokio::test]
+    async fn extension_aware_entry_points_pass_extensions_to_the_provider() {
+        let transport = AuthTransportConfig::default();
+        let headers = bearer("good");
+        let mut extensions = Extensions::new();
+        extensions.insert(Peer("gateway"));
+
+        let user = authorize_request_with_extensions(
+            "POST",
+            &headers,
+            &extensions,
+            &transport,
+            Some(&PeerBoundProvider),
+            &[],
+        )
+        .await
+        .unwrap();
+        assert_eq!(user.user_id, "gateway");
+
+        let caller = resolve_caller_with_extensions(
+            "POST",
+            &headers,
+            &extensions,
+            &transport,
+            Some(&PeerBoundProvider),
+        )
+        .await;
+        assert_eq!(caller.authenticated().unwrap().user_id, "gateway");
+    }
+
+    #[tokio::test]
+    async fn plain_entry_points_pass_empty_extensions() {
+        let transport = AuthTransportConfig::default();
+        let headers = bearer("good");
+
+        let err = authorize_request("POST", &headers, &transport, Some(&PeerBoundProvider), &[])
+            .await
+            .unwrap_err();
+        assert!(matches!(err, AuthorizeError::AuthenticationFailed(_)));
+
+        let caller = resolve_caller("POST", &headers, &transport, Some(&PeerBoundProvider)).await;
+        assert!(!caller.is_authenticated());
     }
 }

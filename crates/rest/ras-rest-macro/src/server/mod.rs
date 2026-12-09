@@ -40,6 +40,11 @@ pub(crate) fn generate_server_code(
             params.push(quote! { headers: axum::http::HeaderMap });
         }
 
+        // Opt-in request extensions (after the headers)
+        if endpoint.with_extensions {
+            params.push(quote! { extensions: axum::http::Extensions });
+        }
+
         for path_param in &endpoint.path_params {
             let param_name = &path_param.name;
             let param_type = &path_param.param_type;
