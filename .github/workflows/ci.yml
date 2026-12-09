@@ -328,7 +328,9 @@ jobs:
           workspaces: crates/core/ras-jwt-core/fuzz
       - name: Build the ras-jwt-core fuzz targets
         working-directory: crates/core/ras-jwt-core/fuzz
-        run: cargo fuzz build
+        # The prebuilt cargo-fuzz is a musl binary and builds for musl by default,
+        # where the address sanitizer does not work.
+        run: cargo fuzz build --target x86_64-unknown-linux-gnu
 
   playwright:
     name: Playwright E2E
