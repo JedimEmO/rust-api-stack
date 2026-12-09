@@ -67,6 +67,9 @@ pub(super) fn generate_legacy_handler_body(
             let #canonical_parts_ident: #canonical_request_ident =
                 match <#migration_type as ras_rest_core::VersionMigration<#legacy_request_ident, #canonical_request_ident>>::migrate(legacy_parts) {
                     Ok(parts) => parts,
+                    // The error type of a migration may be `Infallible`, and rustc then reports this arm as
+                    // unreachable code in the crate that invokes the macro.
+                    #[allow(unreachable_code)]
                     Err(e) => {
                         use axum::response::IntoResponse;
                         return (
@@ -85,6 +88,7 @@ pub(super) fn generate_legacy_handler_body(
                         .unwrap_or(axum::http::StatusCode::OK);
                     match <#migration_type as ras_rest_core::VersionMigration<#canonical_response_type, #legacy_response_type>>::migrate(rest_response.body) {
                         Ok(body) => __ras_success_response(status_code, body),
+                        #[allow(unreachable_code)]
                         Err(e) => {
                             ras_rest_core::tracing::error!(error = %e, "Response migration failed");
                             (

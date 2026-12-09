@@ -234,6 +234,9 @@ fn generate_jsonrpc_legacy_dispatch(
             let #params_ident: #canonical_request_type =
                 match <#migration_type as ras_jsonrpc_core::VersionMigration<#legacy_request_type, #canonical_request_type>>::migrate(#legacy_params_ident) {
                     Ok(params) => params,
+                    // The error type of a migration may be `Infallible`, and rustc then reports this arm as
+                    // unreachable code in the crate that invokes the macro.
+                    #[allow(unreachable_code)]
                     Err(e) => return ras_jsonrpc_types::JsonRpcResponse::error(
                         ras_jsonrpc_types::JsonRpcError::invalid_params(e.to_string()),
                         request.id.clone()
@@ -245,6 +248,7 @@ fn generate_jsonrpc_legacy_dispatch(
                     let result: #legacy_response_type =
                         match <#migration_type as ras_jsonrpc_core::VersionMigration<#canonical_response_type, #legacy_response_type>>::migrate(result) {
                             Ok(result) => result,
+                            #[allow(unreachable_code)]
                             Err(e) => return ras_jsonrpc_types::JsonRpcResponse::error(
                                 ras_jsonrpc_types::JsonRpcError::internal_error(e.to_string()),
                                 request.id.clone()
