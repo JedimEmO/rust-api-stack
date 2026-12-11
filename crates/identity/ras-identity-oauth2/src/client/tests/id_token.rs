@@ -4,7 +4,7 @@ use super::*;
 fn id_token_claim_validation_covers_iss_aud_exp_and_nonce() {
     let mut config = provider_config();
     config.issuer = Some("https://issuer.test".to_string());
-    let exp = chrono::Utc::now().timestamp() + 600;
+    let exp = crate::state::unix_now() + 600;
 
     let good = fake_id_token(serde_json::json!({
         "iss": "https://issuer.test",
@@ -68,7 +68,7 @@ fn id_token_claim_validation_covers_iss_aud_exp_and_nonce() {
     let expired = fake_id_token(serde_json::json!({
         "iss": "https://issuer.test",
         "aud": "test_client_id",
-        "exp": chrono::Utc::now().timestamp() - 10,
+        "exp": crate::state::unix_now() - 10,
     }));
     assert!(validate_id_token_claims(&config, &expired, None).is_err());
 
@@ -88,7 +88,7 @@ fn id_token_without_configured_issuer_is_rejected() {
     // issuer is None on provider_config() -> fail closed.
     let config = provider_config();
     assert!(config.issuer.is_none());
-    let exp = chrono::Utc::now().timestamp() + 600;
+    let exp = crate::state::unix_now() + 600;
     let token = fake_id_token(serde_json::json!({
         "iss": "https://issuer.test",
         "aud": "test_client_id",

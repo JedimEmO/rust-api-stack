@@ -3,12 +3,7 @@ db-path = "~/.cargo/advisory-db"
 db-urls = ["https://github.com/rustsec/advisory-db"]
 unmaintained = "workspace"
 yanked = "deny"
-ignore = [
-    # chrono is unmaintained, with no fixed version to move to. `chrono::Duration` is in the
-    # public API of `ras-identity-session` (`SessionConfig::jwt_ttl`), so replacing it is a
-    # breaking change of its own. Remove this entry with that change.
-    { id = "RUSTSEC-2026-0543", reason = "chrono is in the public API of ras-identity-session; replacing it is a breaking change" },
-]
+ignore = []
 
 [bans]
 multiple-versions = "warn"

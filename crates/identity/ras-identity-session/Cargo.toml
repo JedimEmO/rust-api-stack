@@ -1,6 +1,6 @@
 [package]
 name = "ras-identity-session"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.95"
 description = "JWT session management and authentication provider implementation"
@@ -35,7 +35,6 @@ ras-jwt-core = { path = "../../core/ras-jwt-core", version = "0.1.0", default-fe
 
 async-trait = { workspace = true }
 base64 = { workspace = true }
-chrono = { workspace = true }
 hmac = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

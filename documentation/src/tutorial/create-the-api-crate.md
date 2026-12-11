@@ -17,7 +17,7 @@ edition = "2024"
 [dependencies]
 ras-rest-macro = { version = "0.4.0", default-features = false }
 ras-file-macro = { version = "0.3.0", default-features = false }
-ras-jsonrpc-bidirectional-macro = { version = "0.3.0", default-features = false }
+ras-jsonrpc-bidirectional-macro = { version = "0.4.0", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 schemars = { version = "1.2", optional = true }
@@ -28,13 +28,13 @@ ras-transport-core = { version = "0.2.0", optional = true }
 ras-auth-core = { version = "0.3.0", optional = true }
 ras-rest-core = { version = "0.2.1", optional = true }
 ras-file-core = { version = "0.2.1", optional = true }
-ras-jsonrpc-bidirectional-server = { version = "0.4.0", optional = true }
-ras-jsonrpc-bidirectional-client = { version = "0.4.0", optional = true }
+ras-jsonrpc-bidirectional-server = { version = "0.5.0", optional = true }
+ras-jsonrpc-bidirectional-client = { version = "0.5.0", optional = true }
 axum = { version = "0.8", optional = true }
 axum-extra = { version = "0.10", features = ["query"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-ras-jsonrpc-bidirectional-client = { version = "0.4.0", default-features = false, features = ["wasm"], optional = true }
+ras-jsonrpc-bidirectional-client = { version = "0.5.0", default-features = false, features = ["wasm"], optional = true }
 
 [features]
 default = []

@@ -29,7 +29,7 @@ The other service macros have the same feature:
 ```toml
 ras-jsonrpc-macro = { version = "0.4.0", default-features = false, features = ["permissions"] }
 ras-file-macro = { version = "0.3.0", default-features = false, features = ["permissions"] }
-ras-jsonrpc-bidirectional-macro = { version = "0.3.0", default-features = false, features = ["permissions"] }
+ras-jsonrpc-bidirectional-macro = { version = "0.4.0", default-features = false, features = ["permissions"] }
 ```
 
 The feature belongs to the macro crate.

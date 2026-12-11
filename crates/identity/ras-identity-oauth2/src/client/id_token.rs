@@ -83,7 +83,7 @@ pub(crate) fn validate_id_token_claims(
     }
 
     match claims.exp {
-        Some(exp) if exp > chrono::Utc::now().timestamp() => {}
+        Some(exp) if exp > crate::state::unix_now() => {}
         _ => {
             return Err(OAuth2Error::InvalidIdToken(
                 "token expired or missing exp".to_string(),

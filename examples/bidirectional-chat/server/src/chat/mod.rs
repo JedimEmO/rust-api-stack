@@ -4,9 +4,9 @@ use crate::persistence::{
 };
 use anyhow::Result;
 use bidirectional_chat_api::*;
-use chrono::Utc;
 use conversions::*;
 use dashmap::DashMap;
+use jiff::Timestamp;
 use ras_auth_core::AuthenticatedUser;
 use ras_jsonrpc_bidirectional_types::{ConnectionId, ConnectionManager};
 use std::time::Duration;
@@ -32,7 +32,7 @@ struct ChatRoom {
     id: String,
     name: String,
     users: HashSet<String>, // usernames
-    created_at: chrono::DateTime<Utc>,
+    created_at: Timestamp,
 }
 
 // User session state
@@ -106,7 +106,7 @@ impl ChatServer {
                     id: room_config.id.clone(),
                     name: room_config.name.clone(),
                     users: HashSet::new(),
-                    created_at: Utc::now(),
+                    created_at: Timestamp::now(),
                 };
                 server.rooms.insert(room_config.id.clone(), room.clone());
 

@@ -4,7 +4,7 @@
 //! to/from disk. Uses JSON files for simplicity.
 
 use anyhow::Result;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
@@ -17,7 +17,7 @@ use tracing::{debug, error, info, instrument, warn};
 pub struct PersistedRoom {
     pub id: String,
     pub name: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     pub users: HashSet<String>, // Current users (for recovery after restart)
 }
 
@@ -27,7 +27,7 @@ pub struct PersistedMessage {
     pub room_id: String,
     pub username: String,
     pub text: String,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -35,8 +35,8 @@ pub struct PersistedUserProfile {
     pub username: String,
     pub display_name: Option<String>,
     pub avatar: PersistedCatAvatar,
-    pub created_at: DateTime<Utc>,
-    pub last_seen: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub last_seen: Timestamp,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -281,7 +281,7 @@ mod tests {
         let mut room = PersistedRoom {
             id: "general".to_string(),
             name: "General".to_string(),
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
             users: HashSet::new(),
         };
         room.users.insert("alice".to_string());
@@ -300,7 +300,7 @@ mod tests {
             room_id: "general".to_string(),
             username: "alice".to_string(),
             text: "Hello, world!".to_string(),
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
         };
 
         persistence.append_message("general", &msg).await?;
@@ -327,7 +327,7 @@ mod tests {
                         room_id: "general".to_string(),
                         username: "alice".to_string(),
                         text: format!("message-{id}"),
-                        timestamp: Utc::now(),
+                        timestamp: Timestamp::now(),
                     },
                 )
                 .await?;

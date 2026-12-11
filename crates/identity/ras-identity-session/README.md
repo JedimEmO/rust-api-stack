@@ -17,7 +17,7 @@ for an OpenID Connect provider's `id_token`, see `ras-identity-oidc`.
 
 ```toml
 [dependencies]
-ras-identity-session = "0.4"
+ras-identity-session = "0.5"
 ras-identity-local = "0.3" # or another IdentityProvider
 ```
 
@@ -95,14 +95,14 @@ The session service does not link identities.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `jwt_ttl` | 24 hours | Token lifetime. Must be positive. |
+| `jwt_ttl` | 24 hours | Token lifetime, a `std::time::Duration`. At least one second. |
 | `algorithm` | `JwtAlgorithm::HS256` | HMAC algorithm. Tokens with any other `alg` header are rejected. Not used with a key ring. |
 | `enforce_active_sessions` | `true` | Keep a registry of live sessions, so they can be revoked. |
 | `max_sessions_per_user` | 32 | Sessions per user in the registry; the oldest is evicted at the cap. |
 | `iss`, `aud` | the arguments | Written into each token and required to match on verify. |
 
 Change a field with struct update syntax, for example
-`SessionConfig { jwt_ttl: chrono::Duration::hours(1), ..config }`.
+`SessionConfig { jwt_ttl: std::time::Duration::from_secs(3600), ..config }`.
 `SessionService::new` validates the config again, so an invalid edit fails there.
 
 The secret is used as raw bytes; a hex string is not decoded.
@@ -285,7 +285,7 @@ HMAC signing needs none of them.
 To build on aws-lc-rs alone:
 
 ```toml
-ras-identity-session = { version = "0.4", default-features = false, features = ["aws-lc-rs"] }
+ras-identity-session = { version = "0.5", default-features = false, features = ["aws-lc-rs"] }
 ```
 
 ## Checks

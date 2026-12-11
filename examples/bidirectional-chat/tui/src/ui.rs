@@ -524,7 +524,7 @@ fn draw_chat_screen(frame: &mut Frame, app: &mut AppState, room_name: &str) {
         .flat_map(|msg| {
             vec![Line::from(vec![
                 Span::styled(
-                    format!("[{}] ", msg.timestamp.format("%H:%M:%S")),
+                    format!("[{}] ", msg.timestamp.strftime("%H:%M:%S")),
                     Style::default().fg(Color::DarkGray),
                 ),
                 Span::styled(

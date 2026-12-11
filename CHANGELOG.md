@@ -12,8 +12,13 @@ Each crate has its own version;
 | --- | --- |
 | `ras-auth-core` | 0.3.1 |
 | `ras-file-macro` | 0.3.1 |
+| `ras-identity-oauth2` | 0.4.0 |
 | `ras-identity-oidc` | 0.1.0, new |
-| `ras-identity-session` | 0.4.1 |
+| `ras-identity-session` | 0.5.0 |
+| `ras-jsonrpc-bidirectional-client` | 0.5.0 |
+| `ras-jsonrpc-bidirectional-macro` | 0.4.0 |
+| `ras-jsonrpc-bidirectional-server` | 0.5.0 |
+| `ras-jsonrpc-bidirectional-types` | 0.4.0 |
 | `ras-jsonrpc-core` | 0.3.1 |
 | `ras-jsonrpc-macro` | 0.4.1 |
 | `ras-jwt-core` | 0.1.0, new |
@@ -55,11 +60,11 @@ Each crate has its own version;
   Without it the previous set is kept until a fetch succeeds.
 - `ras-jwt-core` 0.1.0: the features `rust-crypto` (default) and `aws-lc-rs` select the crypto backend. Neither depends on ring.
   `reqwest` and `reqwest-no-provider` add `ReqwestHttpClient`.
-- `ras-identity-session` 0.4.1: `SessionService::with_key_ring` signs sessions with a `KeyRing`,
+- `ras-identity-session` 0.5.0: `SessionService::with_key_ring` signs sessions with a `KeyRing`,
   and `SessionConfig::new_asymmetric` builds the config for it.
   Sessions of a rotated-out key verify until `KeyRing::retire` removes it.
-- `ras-identity-session` 0.4.1: `SessionValidator` and `JwksAuthProvider` verify sessions in a service that did not issue them, from a JWKS.
-- `ras-identity-session` 0.4.1: the features `rust-crypto` (default), `aws-lc-rs`, `axum`, `reqwest` and `reqwest-no-provider`,
+- `ras-identity-session` 0.5.0: `SessionValidator` and `JwksAuthProvider` verify sessions in a service that did not issue them, from a JWKS.
+- `ras-identity-session` 0.5.0: the features `rust-crypto` (default), `aws-lc-rs`, `axum`, `reqwest` and `reqwest-no-provider`,
   and re-exports of the `ras-jwt-core` types.
   Services that sign with HMAC behave as before.
 
@@ -70,9 +75,24 @@ Each crate has its own version;
 
 ### Changed
 
+The crates no longer depend on chrono, which is unmaintained ([RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543)).
+Their public time types are the ones of the standard library. These changes are breaking:
+
+- `ras-identity-session` 0.5.0: `SessionConfig::jwt_ttl` is a `std::time::Duration`, where it was a `chrono::Duration`.
+  Write `Duration::from_secs(3600)` for `chrono::Duration::hours(1)`.
+  A lifetime under one second is refused; `exp` counts whole seconds.
+- `ras-identity-oauth2` 0.4.0: `OAuth2State::created_at` and `expires_at` are `std::time::SystemTime`.
+  They serialize as seconds and nanoseconds since the Unix epoch, where they were RFC 3339 strings,
+  so a state store that keeps serialized states cannot read the ones written by 0.3.
+  A state lives for minutes; logins in flight during the upgrade start over.
+- `ras-jsonrpc-bidirectional-types` 0.4.0: `ConnectionInfo::connected_at` is a `std::time::SystemTime`.
+- `ras-jsonrpc-bidirectional-server` 0.5.0, `ras-jsonrpc-bidirectional-client` 0.5.0, `ras-jsonrpc-bidirectional-macro` 0.4.0:
+  they build on `ras-jsonrpc-bidirectional-types` 0.4.0 and have no other change.
+  The `connected_at` entry of the connection metadata is still an RFC 3339 string in UTC; its offset now reads `Z`, where it read `+00:00`.
+
 - `ras-file-macro` 0.3.1: the generated server needs `ras-auth-core` 0.3.1.
   A consumer whose lockfile holds 0.3.0 runs `cargo update -p ras-auth-core`.
-- `ras-identity-session` 0.4.1 depends on `ras-jwt-core`, and with its default features on `jsonwebtoken` 12 and the RustCrypto signature crates.
+- `ras-identity-session` 0.5.0 depends on `ras-jwt-core`, and with its default features on `jsonwebtoken` 12 and the RustCrypto signature crates.
   `default-features = false` leaves the crypto backend out; HMAC sessions work without one.
 
 ### Documentation

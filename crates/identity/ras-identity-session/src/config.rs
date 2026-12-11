@@ -1,6 +1,8 @@
 use crate::{DEFAULT_MAX_SESSIONS_PER_USER, JwtAlgorithm, SessionError};
-use chrono::Duration;
 use std::collections::HashSet;
+use std::time::Duration;
+
+const DEFAULT_JWT_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Session/JWT configuration.
 ///
@@ -24,6 +26,8 @@ use std::collections::HashSet;
 #[derive(Clone)]
 pub struct SessionConfig {
     pub jwt_secret: String,
+    /// How long a token is valid. Whole seconds count: `exp` is a number of seconds, so
+    /// anything under one second is refused.
     pub jwt_ttl: Duration,
     pub enforce_active_sessions: bool,
     pub algorithm: JwtAlgorithm,
@@ -73,7 +77,7 @@ impl SessionConfig {
     ) -> Result<Self, SessionError> {
         let config = Self {
             jwt_secret: jwt_secret.into(),
-            jwt_ttl: Duration::hours(24),
+            jwt_ttl: DEFAULT_JWT_TTL,
             enforce_active_sessions: true,
             algorithm: JwtAlgorithm::HS256,
             iss: Some(issuer.into()),
@@ -94,7 +98,7 @@ impl SessionConfig {
     pub fn new_unscoped(jwt_secret: impl Into<String>) -> Result<Self, SessionError> {
         let config = Self {
             jwt_secret: jwt_secret.into(),
-            jwt_ttl: Duration::hours(24),
+            jwt_ttl: DEFAULT_JWT_TTL,
             enforce_active_sessions: true,
             algorithm: JwtAlgorithm::HS256,
             iss: None,
@@ -118,7 +122,7 @@ impl SessionConfig {
     ) -> Result<Self, SessionError> {
         let config = Self {
             jwt_secret: String::new(),
-            jwt_ttl: Duration::hours(24),
+            jwt_ttl: DEFAULT_JWT_TTL,
             enforce_active_sessions: true,
             algorithm: JwtAlgorithm::HS256,
             iss: Some(issuer.into()),
@@ -164,9 +168,9 @@ impl SessionConfig {
     /// Every check of [`SessionConfig::validate`] except the one on `jwt_secret`,
     /// which a service that signs with a key ring does not use.
     pub(crate) fn validate_without_secret(&self) -> Result<(), SessionError> {
-        if self.jwt_ttl <= Duration::zero() {
+        if self.jwt_ttl.as_secs() == 0 {
             return Err(SessionError::InvalidConfig(
-                "jwt_ttl must be positive".to_string(),
+                "jwt_ttl must be at least one second".to_string(),
             ));
         }
 

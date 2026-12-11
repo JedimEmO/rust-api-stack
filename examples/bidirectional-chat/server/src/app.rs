@@ -97,7 +97,9 @@ pub async fn build_application(
     // Create session service from configuration
     let session_config = SessionConfig {
         jwt_secret: config.auth.jwt_secret.clone(),
-        jwt_ttl: chrono::Duration::seconds(config.auth.jwt_ttl_seconds),
+        jwt_ttl: std::time::Duration::from_secs(
+            u64::try_from(config.auth.jwt_ttl_seconds).unwrap_or(0),
+        ),
         enforce_active_sessions: true,
         algorithm: JwtAlgorithm::from_name(&config.auth.jwt_algorithm)
             .unwrap_or(JwtAlgorithm::HS256),

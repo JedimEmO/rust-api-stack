@@ -133,7 +133,9 @@ fn config_example_loads_with_session_compatible_secret() -> Result<()> {
 
     let session_config = SessionConfig {
         jwt_secret: config.auth.jwt_secret,
-        jwt_ttl: chrono::Duration::seconds(config.auth.jwt_ttl_seconds),
+        jwt_ttl: std::time::Duration::from_secs(
+            u64::try_from(config.auth.jwt_ttl_seconds).unwrap_or(0),
+        ),
         enforce_active_sessions: true,
         algorithm: JwtAlgorithm::HS256,
         iss: Some("bidirectional-chat".to_string()),
@@ -333,7 +335,7 @@ async fn test_logging_configuration() -> Result<()> {
 #[tokio::test]
 async fn test_message_persistence() -> Result<()> {
     use bidirectional_chat_server::persistence::{PersistedMessage, PersistenceManager};
-    use chrono::Utc;
+    use jiff::Timestamp;
 
     let temp_dir = TempDir::new()?;
     let persistence = PersistenceManager::new(temp_dir.path());
@@ -347,14 +349,14 @@ async fn test_message_persistence() -> Result<()> {
             room_id: room_id.to_string(),
             username: "alice".to_string(),
             text: "Hello!".to_string(),
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
         },
         PersistedMessage {
             id: 2,
             room_id: room_id.to_string(),
             username: "bob".to_string(),
             text: "Hi there!".to_string(),
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
         },
     ];
 

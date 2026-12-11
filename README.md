@@ -126,7 +126,7 @@ The crates need Rust 1.95 or newer.
 | `ras-identity-local` | Username and password sign-in with Argon2 hashes |
 | `ras-identity-oauth2` | OAuth2 sign-in with PKCE |
 | `ras-identity-oidc` | OpenID Connect sign-in: discovery, PKCE, and `id_token` signatures verified through JWKS |
-| `ras-identity-session` | JWT sessions signed with HMAC, Ed25519 or ECDSA, and an `AuthProvider` that verifies them |
+| `ras-identity-session` | JWT sessions signed with HMAC, Ed25519, ECDSA or RSA, and an `AuthProvider` that verifies them |
 | `ras-jwt-core` | Asymmetric JWT signing, JWKS publishing, and validation with the algorithm pinned per key |
 | `ras-observability-core` | Traits for request metrics and usage tracking |
 | `ras-observability-otel` | OpenTelemetry and Prometheus implementation of those traits |

@@ -60,7 +60,7 @@ The macro belongs in a shared API crate that the server and the clients both dep
 
 ```toml
 [dependencies]
-ras-jsonrpc-bidirectional-macro = { version = "0.3", default-features = false }
+ras-jsonrpc-bidirectional-macro = { version = "0.4", default-features = false }
 ```
 
 The generated server code reaches everything it uses through `ras-jsonrpc-bidirectional-server`,

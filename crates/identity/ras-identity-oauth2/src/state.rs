@@ -3,14 +3,22 @@
 use crate::error::{OAuth2Error, OAuth2Result};
 use crate::types::redact_option;
 use async_trait::async_trait;
-use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::RwLock;
 use uuid::Uuid;
+
+/// Seconds since the Unix epoch, the unit of the `exp` claim.
+pub(crate) fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+        })
+}
 
 /// OAuth2 state information stored during authorization flow
 ///
@@ -28,8 +36,8 @@ pub struct OAuth2State {
     /// session that started it (e.g. a random cookie value). When set, the
     /// callback must present the identical value, preventing login CSRF.
     pub binding: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub created_at: SystemTime,
+    pub expires_at: SystemTime,
     pub metadata: Option<serde_json::Value>,
 }
 
@@ -57,8 +65,11 @@ impl OAuth2State {
         ttl_seconds: u64,
     ) -> Self {
         let state = Uuid::new_v4().to_string();
-        let created_at = Utc::now();
-        let expires_at = created_at + Duration::seconds(ttl_seconds as i64);
+        let created_at = SystemTime::now();
+        // A lifetime too long to represent leaves the state expired from the start.
+        let expires_at = created_at
+            .checked_add(Duration::from_secs(ttl_seconds))
+            .unwrap_or(created_at);
 
         Self {
             state,
@@ -86,7 +97,7 @@ impl OAuth2State {
     }
 
     pub fn is_expired(&self) -> bool {
-        Utc::now() > self.expires_at
+        SystemTime::now() > self.expires_at
     }
 }
 
@@ -167,7 +178,7 @@ impl Inner {
             return 0;
         }
         self.last_prune = now_instant;
-        let now = Utc::now();
+        let now = SystemTime::now();
         let before = self.states.len();
         self.states.retain(|_, stored| now <= stored.expires_at);
         before - self.states.len()
@@ -281,7 +292,7 @@ mod tests {
         );
 
         // Manually set to expired
-        state.expires_at = Utc::now() - Duration::minutes(1);
+        state.expires_at = SystemTime::now() - Duration::from_secs(60);
 
         store.store(state.clone()).await.unwrap();
 
@@ -332,7 +343,7 @@ mod tests {
 
         let live = state_with_ttl(300);
         let mut expired = state_with_ttl(300);
-        expired.expires_at = Utc::now() - Duration::seconds(10);
+        expired.expires_at = SystemTime::now() - Duration::from_secs(10);
         store.store(live.clone()).await.unwrap();
         store.store(expired).await.unwrap();
 
@@ -348,7 +359,7 @@ mod tests {
         let store = InMemoryStateStore::with_capacity(100);
 
         let mut expired = state_with_ttl(300);
-        expired.expires_at = Utc::now() - Duration::seconds(10);
+        expired.expires_at = SystemTime::now() - Duration::from_secs(10);
         store.store(expired).await.unwrap();
 
         // Well under capacity and within the prune interval: no sweep, so the

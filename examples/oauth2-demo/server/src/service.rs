@@ -73,7 +73,7 @@ impl GoogleOAuth2ServiceTrait for GoogleOAuth2ServiceImpl {
 
         Ok(CreateDocumentResponse {
             document_id: format!("doc_{}", uuid::Uuid::new_v4()),
-            created_at: chrono::Utc::now().to_rfc3339(),
+            created_at: jiff::Timestamp::now().to_string(),
         })
     }
 

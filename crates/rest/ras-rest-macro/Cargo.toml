@@ -47,10 +47,9 @@ bytes = { workspace = true }
 ras-transport-core = { path = "../../core/ras-transport-core", version = "0.2.1", features = ["axum-test"] }
 tower = { workspace = true }
 rand = { workspace = true }
-ras-identity-session = { path = "../../identity/ras-identity-session", version = "0.4.0" }
+ras-identity-session = { path = "../../identity/ras-identity-session", version = "0.5.0" }
 ras-jsonrpc-core = { path = "../../rpc/ras-jsonrpc-core", version = "0.3.0" }
 futures = { workspace = true }
-chrono = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 async-trait = { workspace = true }

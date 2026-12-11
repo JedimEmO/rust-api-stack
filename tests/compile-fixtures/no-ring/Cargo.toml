@@ -26,7 +26,7 @@ ras-permission-manifest = { path = "../../../crates/specs/ras-permission-manifes
 # Sign-in and sessions with the aws-lc-rs backend. `default-features = false` drops the
 # RustCrypto backend, and `reqwest-no-provider` brings `ReqwestHttpClient` without ring.
 ras-identity-oidc = { path = "../../../crates/identity/ras-identity-oidc", version = "0.1.0", default-features = false, features = ["aws-lc-rs", "reqwest-no-provider"] }
-ras-identity-session = { path = "../../../crates/identity/ras-identity-session", version = "0.4.1", default-features = false, features = ["aws-lc-rs", "axum", "reqwest-no-provider"] }
+ras-identity-session = { path = "../../../crates/identity/ras-identity-session", version = "0.5.0", default-features = false, features = ["aws-lc-rs", "axum", "reqwest-no-provider"] }
 ras-jwt-core = { path = "../../../crates/core/ras-jwt-core", version = "0.1.0", default-features = false, features = ["aws-lc-rs"] }
 axum = { workspace = true }
 axum-extra = { workspace = true }

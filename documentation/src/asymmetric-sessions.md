@@ -111,7 +111,7 @@ Asymmetric signatures come from the RustCrypto crates by default.
 The `aws-lc-rs` feature selects aws-lc-rs, and wins when both are enabled:
 
 ```toml
-ras-identity-session = { version = "0.4", default-features = false, features = ["aws-lc-rs", "axum"] }
+ras-identity-session = { version = "0.5", default-features = false, features = ["aws-lc-rs", "axum"] }
 ```
 
 Neither backend depends on `ring`.

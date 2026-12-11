@@ -47,7 +47,7 @@ url = { workspace = true }
 [dev-dependencies]
 axum = { workspace = true }
 hmac = { workspace = true }
-ras-identity-session = { path = "../ras-identity-session", version = "0.4.1", default-features = false }
+ras-identity-session = { path = "../ras-identity-session", version = "0.5.0", default-features = false }
 tokio = { workspace = true, features = ["test-util"] }
 
 [[test]]

@@ -1,8 +1,8 @@
 use crate::config::validate_jwt_secret;
 use crate::{DEFAULT_MAX_SESSIONS_PER_USER, JwtAlgorithm, JwtAuthProvider};
-use chrono::Duration;
 use ras_auth_core::AuthProvider;
 use std::collections::HashSet;
+use std::time::Duration;
 
 use super::*;
 use ras_identity_core::StaticPermissions;
@@ -193,8 +193,8 @@ async fn test_cleanup_expired_sessions() {
             "expired".to_string(),
             JwtClaims {
                 sub: "user".to_string(),
-                exp: Utc::now().timestamp() - 1,
-                iat: Utc::now().timestamp() - 10,
+                exp: unix_now() - 1,
+                iat: unix_now() - 10,
                 nbf: None,
                 jti: "expired".to_string(),
                 provider_id: "local".to_string(),
@@ -220,7 +220,7 @@ async fn test_malformed_exp_claim_is_rejected() {
         &serde_json::json!({
             "sub": "user",
             "exp": "not-a-number",
-            "iat": Utc::now().timestamp(),
+            "iat": unix_now(),
             "jti": "malformed",
             "provider_id": "local",
             "permissions": [],
@@ -234,15 +234,21 @@ async fn test_malformed_exp_claim_is_rejected() {
 }
 
 #[test]
-fn session_config_rejects_non_positive_ttl() {
+fn session_config_rejects_a_ttl_under_one_second() {
+    for ttl in [Duration::ZERO, Duration::from_millis(999)] {
+        let mut config = test_config();
+        config.jwt_ttl = ttl;
+
+        let error = config.validate().expect_err("a ttl under one second fails");
+
+        assert!(
+            matches!(error, SessionError::InvalidConfig(message) if message == "jwt_ttl must be at least one second")
+        );
+    }
+
     let mut config = test_config();
-    config.jwt_ttl = Duration::zero();
-
-    let error = config.validate().expect_err("zero ttl should fail");
-
-    assert!(
-        matches!(error, SessionError::InvalidConfig(message) if message == "jwt_ttl must be positive")
-    );
+    config.jwt_ttl = Duration::from_secs(1);
+    config.validate().expect("one second is accepted");
 }
 
 #[tokio::test]
@@ -334,7 +340,7 @@ async fn cleanup_task_prunes_expired_sessions_in_background() {
     let service = std::sync::Arc::new(SessionService::new(config).unwrap());
 
     // Plant an already-expired session directly in the store.
-    let now = chrono::Utc::now().timestamp();
+    let now = unix_now();
     service.active_sessions.write().await.insert(
         "expired-jti".to_string(),
         JwtClaims {
@@ -439,7 +445,7 @@ async fn s1_lazy_cleanup_runs_at_most_once_per_interval() {
 
     // Plant an expired entry after the sweep; a verify within the interval
     // must leave it alone (no sweep), proving the once-per-interval gate.
-    let now = Utc::now().timestamp();
+    let now = unix_now();
     service.active_sessions.write().await.insert(
         "expired".into(),
         planted_claims("bob", "expired", now - 20, now - 10),
@@ -478,7 +484,7 @@ fn s2_iss_and_aud_are_required_by_default() {
     // Struct-literal construction goes through the same check.
     let literal = SessionConfig {
         jwt_secret: TEST_SECRET.to_string(),
-        jwt_ttl: Duration::hours(1),
+        jwt_ttl: Duration::from_secs(3600),
         enforce_active_sessions: true,
         algorithm: JwtAlgorithm::HS256,
         iss: None,
@@ -567,7 +573,7 @@ async fn s4_rejects_iat_and_nbf_in_the_future() {
     let mut config = test_config();
     config.enforce_active_sessions = false;
     let service = SessionService::new(config).unwrap();
-    let now = Utc::now().timestamp();
+    let now = unix_now();
 
     // iat well in the future -> rejected.
     let future_iat = planted_claims("alice", "j1", now + CLOCK_SKEW_LEEWAY_SECS + 30, now + 3600);
@@ -628,7 +634,7 @@ async fn s5_evicts_oldest_session_when_user_exceeds_cap() {
         ))
         .await;
     // Another user's sessions must be unaffected by alice's cap.
-    let now = Utc::now().timestamp();
+    let now = unix_now();
     service.active_sessions.write().await.insert(
         "bob-1".into(),
         planted_claims("bob", "bob-1", now - 100, now + 3600),

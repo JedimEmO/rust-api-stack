@@ -69,8 +69,8 @@ impl ChatServer {
 
         // Generate message details
         let message_id = self.next_message_id().await;
-        let timestamp = Utc::now();
-        let timestamp_str = timestamp.to_rfc3339();
+        let timestamp = Timestamp::now();
+        let timestamp_str = timestamp.to_string();
 
         // Create notification
         let notification = MessageReceivedNotification {
@@ -142,7 +142,7 @@ impl ChatServer {
         let notification = SystemAnnouncementNotification {
             message: request.message,
             level: request.level,
-            timestamp: Utc::now().to_rfc3339(),
+            timestamp: Timestamp::now().to_string(),
         };
 
         // Send to all connected users

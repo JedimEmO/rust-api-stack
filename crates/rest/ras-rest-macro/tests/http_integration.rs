@@ -313,7 +313,7 @@ impl TestRestServiceTrait for TestRestServiceImpl {
             "status": "authenticated",
             "user_id": user.user_id,
             "permissions": user.permissions.iter().collect::<Vec<_>>(),
-            "timestamp": chrono::Utc::now().to_rfc3339()
+            "timestamp": "2026-01-01T00:00:00Z"
         });
         Ok(RestResponse::ok(value))
     }

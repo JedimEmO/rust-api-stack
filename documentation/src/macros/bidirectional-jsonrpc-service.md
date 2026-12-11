@@ -21,9 +21,9 @@ and a native, TUI or browser client enables `client`.
 ```toml
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-ras-jsonrpc-bidirectional-macro = { version = "0.3", default-features = false }
-ras-jsonrpc-bidirectional-server = { version = "0.4", optional = true }
-ras-jsonrpc-bidirectional-client = { version = "0.4", optional = true }
+ras-jsonrpc-bidirectional-macro = { version = "0.4", default-features = false }
+ras-jsonrpc-bidirectional-server = { version = "0.5", optional = true }
+ras-jsonrpc-bidirectional-client = { version = "0.5", optional = true }
 
 [features]
 default = []

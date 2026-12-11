@@ -1,6 +1,5 @@
 use crate::jwt::{decode_jwt, encode_jwt};
 use crate::{CLOCK_SKEW_LEEWAY_SECS, JwtClaims, SessionConfig, SessionError};
-use chrono::Utc;
 use ras_identity_core::{IdentityError, IdentityProvider, UserPermissions};
 use ras_jwt_core::{JwtValidator, KeyRing, SignatureAlgorithm, Validation};
 use std::collections::HashMap;
@@ -8,7 +7,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
 };
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
@@ -172,8 +171,9 @@ impl SessionService {
             .into());
         }
 
-        let now = Utc::now();
-        let exp = now + self.config.jwt_ttl;
+        let now = unix_now();
+        let ttl = i64::try_from(self.config.jwt_ttl.as_secs()).unwrap_or(i64::MAX);
+        let exp = now.saturating_add(ttl);
         let jti = Uuid::new_v4().to_string();
 
         let permissions = if let Some(ref perm_provider) = self.permissions_provider {
@@ -184,8 +184,8 @@ impl SessionService {
 
         let claims = JwtClaims {
             sub: crate::user_id(&identity),
-            exp: exp.timestamp(),
-            iat: now.timestamp(),
+            exp,
+            iat: now,
             nbf: None,
             jti: jti.clone(),
             provider_id: identity.provider_id.clone(),
@@ -244,7 +244,7 @@ impl SessionService {
             &claims,
             self.config.iss.as_deref(),
             self.config.aud.as_deref(),
-            Utc::now().timestamp(),
+            unix_now(),
         )?;
 
         if self.config.enforce_active_sessions {
@@ -295,7 +295,7 @@ impl SessionService {
     }
 
     pub async fn cleanup_expired_sessions(&self) -> usize {
-        let now = Utc::now().timestamp();
+        let now = unix_now();
         let mut sessions = self.active_sessions.write().await;
         let before = sessions.len();
         sessions.retain(|_, claims| claims.exp > now);
@@ -305,6 +305,15 @@ impl SessionService {
 
 /// The claim checks of `verify_session`: expiry without leeway, `iat` and `nbf` with
 /// [`CLOCK_SKEW_LEEWAY_SECS`], and the issuer and audience when one is expected.
+/// Seconds since the Unix epoch, the unit of the `exp`, `iat` and `nbf` claims.
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+        })
+}
+
 fn check_claims(
     claims: &JwtClaims,
     expected_iss: Option<&str>,

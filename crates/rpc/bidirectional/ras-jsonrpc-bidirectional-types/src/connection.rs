@@ -48,7 +48,7 @@ pub struct ConnectionInfo {
     /// Connection metadata (e.g., user agent, IP address)
     pub metadata: serde_json::Value,
     /// When the connection was established
-    pub connected_at: chrono::DateTime<chrono::Utc>,
+    pub connected_at: std::time::SystemTime,
 }
 
 impl ConnectionInfo {
@@ -59,7 +59,7 @@ impl ConnectionInfo {
             user: None,
             subscriptions: HashSet::new(),
             metadata: serde_json::Value::Object(serde_json::Map::new()),
-            connected_at: chrono::Utc::now(),
+            connected_at: std::time::SystemTime::now(),
         }
     }
 

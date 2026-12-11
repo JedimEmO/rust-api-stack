@@ -35,7 +35,7 @@ impl ChatServer {
                 id: room_id.clone(),
                 name: request.room_name.clone(),
                 users: HashSet::new(),
-                created_at: Utc::now(),
+                created_at: Timestamp::now(),
             };
 
             self.rooms.insert(room_id.clone(), new_room.clone());
