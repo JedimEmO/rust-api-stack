@@ -75,9 +75,44 @@ so a logged request does not leak its token.
 
 | Feature | Default | What it does |
 | --- | --- | --- |
-| `reqwest` | no | `ReqwestTransport`, on native and `wasm32` targets. |
+| `reqwest` | no | `ReqwestTransport`, on native and `wasm32` targets. Native builds use rustls with the ring crypto provider. |
+| `reqwest-no-provider` | no | `ReqwestTransport` with no crypto provider compiled in; see [Choosing the TLS crypto provider](#choosing-the-tls-crypto-provider). |
 | `fs` | no | Native streaming of file parts from disk: `MultipartBuilder::file_path` and `stream_part`. Pulls in `tokio` and `tokio-util`. |
 | `axum-test` | no | `AxumTestTransport`. Native only. |
+
+## Choosing the TLS crypto provider
+
+rustls needs a crypto provider, and a program should have one.
+The `reqwest` feature compiles in ring, so `ReqwestTransport::new()` works with no setup.
+That is a problem when the rest of the program uses another provider, such as aws-lc-rs:
+ring is then built and linked for nothing, and a policy that bans it cannot pass.
+
+The `reqwest-no-provider` feature builds the same `ReqwestTransport` without ring.
+rustls then takes the provider the process installed,
+so install one before the first client is built:
+
+```toml
+[dependencies]
+ras-transport-core = { version = "0.2.1", features = ["reqwest-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
+```
+
+```rust,ignore
+rustls::crypto::aws_lc_rs::default_provider()
+    .install_default()
+    .expect("no other crypto provider is installed");
+```
+
+Without an installed provider, `ReqwestTransport::new()` panics.
+The Mozilla root certificates are compiled in with both features.
+
+Cargo unifies features across a build.
+If any crate in the graph enables `reqwest` on `ras-transport-core`,
+or leaves the macro crates' default features on, ring is back.
+With both features on, an installed provider still wins, and ring is only the fallback.
+
+`ReqwestTransport::from_client` accepts a `reqwest::Client` configured any other way,
+and a transport of your own avoids reqwest altogether.
 
 ## Errors
 

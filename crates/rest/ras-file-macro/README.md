@@ -90,6 +90,7 @@ so the crate that invokes the macro depends on what the generated code names:
 | `server` | yes | Handler trait, router builder and OpenAPI functions. |
 | `client` | no | Client, `build_with_transport(...)` and multipart builders. |
 | `reqwest` | yes | Implies `client`; adds a `build()` that uses `ReqwestTransport`. |
+| `reqwest-no-provider` | no | As `reqwest`, without the ring TLS crypto provider; the process installs one. |
 | `fs` | no | Implies `client`; enables streaming file parts from disk. |
 | `permissions` | no | Permission manifest; needs `ras-permission-manifest`. |
 

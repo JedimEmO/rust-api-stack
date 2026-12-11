@@ -382,6 +382,7 @@ impl Parse for EndpointDefinition {
         let mut versions = Vec::new();
         let mut body_limit = None;
         let mut with_headers = false;
+        let mut with_extensions = false;
         let mut examples = Vec::new();
 
         if input.peek(syn::token::Brace) {
@@ -415,6 +416,9 @@ impl Parse for EndpointDefinition {
                     "headers" => {
                         with_headers = content.parse::<syn::LitBool>()?.value();
                     }
+                    "extensions" => {
+                        with_extensions = content.parse::<syn::LitBool>()?.value();
+                    }
                     "examples" => {
                         examples = parse_endpoint_examples(
                             &content,
@@ -427,7 +431,7 @@ impl Parse for EndpointDefinition {
                     _ => {
                         return Err(syn::Error::new(
                             field_name.span(),
-                            "Expected version, versions, body_limit, headers, or examples",
+                            "Expected version, versions, body_limit, headers, extensions, or examples",
                         ));
                     }
                 }
@@ -452,6 +456,7 @@ impl Parse for EndpointDefinition {
             versions,
             body_limit,
             with_headers,
+            with_extensions,
             examples,
         })
     }

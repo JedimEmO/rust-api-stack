@@ -37,7 +37,7 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 # Time handling
-chrono = { workspace = true }
+jiff = { workspace = true, features = ["tz-system", "tzdb-zoneinfo"] }
 
 # Configuration
 dotenvy = { workspace = true }

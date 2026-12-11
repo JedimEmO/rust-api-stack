@@ -177,7 +177,7 @@ async fn callback_rejects_userinfo_subject_mismatch_with_id_token() {
 
     let mut config = google_config();
     config.issuer = Some("https://issuer.test".to_string());
-    let exp = chrono::Utc::now().timestamp() + 600;
+    let exp = crate::state::unix_now() + 600;
     // Build an id_token that passes iss/aud/exp/nonce so validation reaches
     // the subject cross-check. It carries sub = "id-token-subject".
     let id_token = fake_id_token(serde_json::json!({

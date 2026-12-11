@@ -1,6 +1,6 @@
 [package]
 name = "ras-jsonrpc-bidirectional-server"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.95"
 description = "WebSocket server implementation for bidirectional JSON-RPC communication"
@@ -21,13 +21,13 @@ tracing = { workspace = true }
 thiserror = { workspace = true }
 async-trait = { workspace = true }
 bon = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }
 uuid = { workspace = true }
 
 # Internal dependencies
 ras-auth-core = { path = "../../../core/ras-auth-core", version = "0.3.0" }
 ras-jsonrpc-types = { path = "../../ras-jsonrpc-types", version = "0.3.0" }
-ras-jsonrpc-bidirectional-types = { path = "../ras-jsonrpc-bidirectional-types", version = "0.3.0" }
+ras-jsonrpc-bidirectional-types = { path = "../ras-jsonrpc-bidirectional-types", version = "0.4.0" }
 
 # WebSocket specific dependencies
 futures = { workspace = true }

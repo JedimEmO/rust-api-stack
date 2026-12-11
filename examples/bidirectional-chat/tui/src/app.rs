@@ -6,14 +6,14 @@ use bidirectional_chat_api::{
     StartTypingRequest, StopTypingRequest, SystemAnnouncementNotification, UserJoinedNotification,
     UserLeftNotification, UserStartedTypingNotification, UserStoppedTypingNotification,
 };
-use chrono::{DateTime, Local};
+use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
 use tokio::sync::mpsc;
 
 #[derive(Debug, Clone)]
 pub struct Message {
     pub username: String,
     pub text: String,
-    pub timestamp: DateTime<Local>,
+    pub timestamp: ZonedDateTime,
     pub room_id: String,
 }
 
@@ -173,7 +173,7 @@ impl AppState {
         self.messages.push(Message {
             username: "System".to_string(),
             text,
-            timestamp: Local::now(),
+            timestamp: ZonedDateTime::now(),
             room_id,
         });
     }
@@ -227,9 +227,10 @@ impl ChatClient {
             let message = Message {
                 username: notification.username,
                 text: notification.text,
-                timestamp: DateTime::parse_from_rfc3339(&notification.timestamp)
-                    .unwrap_or_else(|_| Local::now().into())
-                    .with_timezone(&Local),
+                timestamp: notification.timestamp.parse::<Timestamp>().map_or_else(
+                    |_| ZonedDateTime::now(),
+                    |at| at.to_zoned_datetime(TimeZone::system()),
+                ),
                 room_id: notification.room_id,
             };
             let _ = tx.send(AppEvent::MessageReceived(message));
@@ -364,7 +365,7 @@ mod tests {
         Message {
             username: "alice".to_string(),
             text: text.to_string(),
-            timestamp: Local::now(),
+            timestamp: ZonedDateTime::now(),
             room_id: room_id.to_string(),
         }
     }

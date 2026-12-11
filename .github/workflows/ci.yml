@@ -273,6 +273,65 @@ jobs:
       - name: Check edition-2018 consumer WASM client
         run: cargo check -p compile-fixture-edition2018 --no-default-features --features client --target wasm32-unknown-unknown --locked
 
+      # A consumer with servers and reqwest-backed clients that leaves the TLS
+      # crypto provider to the process: it must build, and must not pull in ring.
+      - name: Check ring-free consumer
+        run: cargo check -p compile-fixture-no-ring --locked
+
+      - name: Check ring-free consumer has no ring in its tree
+        shell: bash
+        run: |
+          tree=$(cargo tree -p compile-fixture-no-ring -e normal,build --prefix none --locked)
+          if grep -E '^ring ' <<<"$tree"; then
+            echo "compile-fixture-no-ring depends on ring" >&2
+            exit 1
+          fi
+          grep -qE '^reqwest ' <<<"$tree"
+          grep -qE '^ras-identity-oidc ' <<<"$tree"
+          grep -qE '^ras-identity-session ' <<<"$tree"
+          grep -qE '^aws-lc-rs ' <<<"$tree"
+
+      # Run on its own, so Cargo resolves this package's features alone and the
+      # identity crates really are built with aws-lc-rs.
+      - name: Test ring-free consumer signs and verifies with aws-lc-rs
+        run: cargo test -p compile-fixture-no-ring --locked
+
+      - name: Check JWT core without a crypto backend
+        run: cargo check -p ras-jwt-core --no-default-features --locked
+
+      - name: Check identity crates with aws-lc-rs alone
+        run: cargo check -p ras-jwt-core -p ras-identity-session -p ras-identity-oidc --no-default-features --features ras-jwt-core/aws-lc-rs,ras-identity-session/aws-lc-rs,ras-identity-oidc/aws-lc-rs --locked
+
+      # A per-package run resolves the default features, which select RustCrypto;
+      # the workspace test job enables every feature and so runs on aws-lc-rs.
+      - name: Test identity crates with the RustCrypto backend
+        run: cargo test -p ras-jwt-core -p ras-identity-session -p ras-identity-oidc --locked
+
+      - name: Check transport with the provider-free reqwest feature
+        run: cargo check -p ras-transport-core --no-default-features --features reqwest-no-provider --locked
+
+      - name: Check transport WASM client with reqwest
+        run: cargo check -p ras-transport-core --no-default-features --features reqwest --target wasm32-unknown-unknown --locked
+
+  fuzz-build:
+    name: Fuzz targets build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6.0.2
+      - uses: dtolnay/rust-toolchain@nightly
+      # The `@cargo-fuzz` shorthand installs nothing, so the tool is named.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/core/ras-jwt-core/fuzz
+      - name: Build the ras-jwt-core fuzz targets
+        working-directory: crates/core/ras-jwt-core/fuzz
+        # The prebuilt cargo-fuzz is a musl binary and builds for musl by default,
+        # where the address sanitizer does not work.
+        run: cargo fuzz build --target x86_64-unknown-linux-gnu
+
   playwright:
     name: Playwright E2E
     runs-on: ubuntu-latest

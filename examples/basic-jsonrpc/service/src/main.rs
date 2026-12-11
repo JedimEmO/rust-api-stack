@@ -4,7 +4,7 @@ use basic_jsonrpc_api::{
     SignInResponse, Task, TaskListResponse, TaskPriority, UpdateProfileRequest, UpdateTaskRequest,
     UserProfile,
 };
-use chrono::Utc;
+use jiff::Timestamp;
 use ras_jsonrpc_core::{AuthFuture, AuthProvider, AuthenticatedUser, PublicRpcError};
 use ras_observability_core::{MethodDurationTracker, RequestContext, UsageTracker};
 use ras_observability_otel::OtelSetupBuilder;
@@ -73,8 +73,8 @@ impl TaskStorage {
             description: req.description,
             completed: false,
             priority: req.priority,
-            created_at: Utc::now().to_rfc3339(),
-            updated_at: Utc::now().to_rfc3339(),
+            created_at: Timestamp::now().to_string(),
+            updated_at: Timestamp::now().to_string(),
         };
 
         tasks.insert(task.id.clone(), task.clone());
@@ -97,7 +97,7 @@ impl TaskStorage {
             if let Some(priority) = req.priority {
                 task.priority = priority;
             }
-            task.updated_at = Utc::now().to_rfc3339();
+            task.updated_at = Timestamp::now().to_string();
             task.clone()
         })
     }

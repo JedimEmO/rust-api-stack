@@ -99,8 +99,8 @@ pub(super) fn user_profile_from_persisted(persisted: &PersistedUserProfile) -> U
             color: cat_color_from_persisted(&persisted.avatar.color),
             expression: cat_expression_from_persisted(&persisted.avatar.expression),
         },
-        created_at: persisted.created_at.to_rfc3339(),
-        last_seen: persisted.last_seen.to_rfc3339(),
+        created_at: persisted.created_at.to_string(),
+        last_seen: persisted.last_seen.to_string(),
     }
 }
 

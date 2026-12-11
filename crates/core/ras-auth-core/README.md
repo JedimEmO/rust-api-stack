@@ -54,6 +54,71 @@ The trait also has a default `check_permissions` method.
 It passes when the user holds every permission in the list it is given.
 Override it when permissions depend on a tenant, a role hierarchy or an external policy service.
 
+### Reading request extensions
+
+A token is not always the whole story.
+Behind a mutual-TLS listener, the server already knows which workload is calling,
+and a token should only count when it arrives from a peer allowed to present it.
+That knowledge lives in the request's `http::Extensions`, where a tower or axum layer put it.
+
+The generated servers call `authenticate_request`, which receives the token and the extensions.
+Its default ignores the extensions and calls `authenticate`,
+so a provider that only looks at the token leaves it alone.
+Override it to read what a layer attached:
+
+```rust
+use std::collections::HashSet;
+
+use ras_auth_core::{AuthError, AuthFuture, AuthProvider, AuthenticatedUser};
+
+/// Inserted by the layer that terminates TLS. Extension values must be `Clone`.
+#[derive(Clone)]
+struct PeerIdentity(String);
+
+struct ServiceAuthProvider;
+
+impl AuthProvider for ServiceAuthProvider {
+    fn authenticate(&self, _token: String) -> AuthFuture<'_> {
+        // Reached only where no request is at hand, and then there is no peer to trust.
+        Box::pin(async { Err(AuthError::InvalidToken) })
+    }
+
+    fn authenticate_request<'a>(
+        &'a self,
+        token: String,
+        extensions: &'a http::Extensions,
+    ) -> AuthFuture<'a> {
+        Box::pin(async move {
+            let peer = extensions
+                .get::<PeerIdentity>()
+                .ok_or(AuthError::AuthenticationRequired)?;
+            if token != "valid-token" {
+                return Err(AuthError::InvalidToken);
+            }
+
+            Ok(AuthenticatedUser {
+                user_id: peer.0.clone(),
+                permissions: HashSet::from(["read".to_string()]),
+                metadata: None,
+            })
+        })
+    }
+}
+```
+
+Notice that `authenticate` is still required.
+It is what runs when there is no request:
+the plain `authorize_request` and `resolve_caller` pass empty extensions,
+and a WebSocket service calls `authenticate` directly, both at the upgrade and when it revalidates a session.
+A provider whose decision *needs* the extensions should reject there, as this one does.
+
+Extensions are set by code on the server, so a client cannot forge them the way it can a header.
+The layer that sets them has to wrap the generated router;
+a layer added below the route never runs for it.
+
+A provider that wraps another one forwards `authenticate_request` as well as `authenticate`.
+Otherwise the default sends the call to the wrapper's `authenticate`, and the inner override never runs.
+
 ## Main items
 
 - `AuthProvider`: validates a token and checks permissions.
@@ -63,6 +128,8 @@ Override it when permissions depend on a tenant, a role hierarchy or an external
 - `AuthFuture` and `AuthResult`: the boxed future and result types `AuthProvider` returns.
 - `Caller`: the caller of an `OPTIONAL_AUTH` route, either `Anonymous` or `Authenticated(AuthenticatedUser)`.
 - `authorize_request` and `resolve_caller`: the request pipeline the generated REST and file servers run.
+  `authorize_request_with_extensions` and `resolve_caller_with_extensions` take the request's `http::Extensions` too,
+  and are the ones the generated servers call.
 - `check_permission_groups` and `user_satisfies_permission_groups`: the permission check every generated service uses.
 - `AuthTransportConfig`, `AuthCookieConfig` and `CsrfConfig`: how credentials travel over HTTP.
 - `redact_sensitive_headers` and `sanitize_log_detail`: helpers that keep credentials and injected control characters out of logs.
@@ -80,7 +147,7 @@ An empty group next to non-empty ones is not a blanket grant; the macros reject 
 and `check_permission_groups` ignores it.
 
 `authorize_request` runs the full pipeline for a protected route:
-extract the credential, check CSRF, call `AuthProvider::authenticate`, then check the permission groups.
+extract the credential, check CSRF, call the `AuthProvider`, then check the permission groups.
 Each failure maps to an `AuthorizeError` variant, which the generated code turns into a protocol response.
 
 ## Optional authentication

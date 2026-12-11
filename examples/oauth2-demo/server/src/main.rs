@@ -191,7 +191,7 @@ fn create_oauth2_provider(config: &AppConfig) -> Result<OAuth2Provider> {
 fn create_session_service(config: &AppConfig) -> Result<SessionService> {
     let session_config = SessionConfig {
         jwt_secret: config.jwt_secret.clone(),
-        jwt_ttl: chrono::Duration::hours(24),
+        jwt_ttl: std::time::Duration::from_secs(24 * 60 * 60),
         // Enabled so logout/revocation actually invalidates a session.
         enforce_active_sessions: true,
         algorithm: JwtAlgorithm::HS256,

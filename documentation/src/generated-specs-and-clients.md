@@ -87,6 +87,30 @@ different generated surfaces. Test-only or in-process clients can instead
 forward only the macro crate's `client` feature and depend directly on
 `ras-transport-core`.
 
+### Clients without ring
+
+The macro crates' default `reqwest` feature builds reqwest with rustls and the ring crypto provider.
+A program that standardises on another provider, such as aws-lc-rs,
+swaps it for `reqwest-no-provider` on the macro crates and on `ras-transport-core`:
+
+```toml
+[dependencies]
+ras-rest-macro = { version = "0.4.1", default-features = false, features = ["server", "reqwest-no-provider"] }
+ras-jsonrpc-macro = { version = "0.4.1", default-features = false, features = ["server", "reqwest-no-provider"] }
+ras-transport-core = { version = "0.2.1", features = ["reqwest-no-provider"] }
+```
+
+The generated `build()` is the same.
+The process installs a rustls crypto provider before the first client is built,
+or `ReqwestTransport::new()` panics;
+the [`ras-transport-core` README](https://github.com/JedimEmO/rust-api-stack/blob/master/crates/core/ras-transport-core/README.md#choosing-the-tls-crypto-provider)
+shows how.
+A service with `feature_gated: true` keeps its own `reqwest` feature
+and forwards it to `ras-transport-core/reqwest-no-provider`.
+
+Features are additive, so one crate in the build that keeps the defaults brings ring back.
+`tests/compile-fixtures/no-ring` is a consumer set up this way, and CI checks that its dependency tree has no `ring`.
+
 For browser targets, compile client crates with `--target wasm32-unknown-unknown`
 and enable only the API crate's client-side feature set. See:
 

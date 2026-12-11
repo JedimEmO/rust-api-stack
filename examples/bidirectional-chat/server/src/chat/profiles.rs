@@ -24,8 +24,8 @@ impl ChatServer {
                     color: CatColor::Orange,
                     expression: CatExpression::Happy,
                 },
-                created_at: Utc::now().to_rfc3339(),
-                last_seen: Utc::now().to_rfc3339(),
+                created_at: Timestamp::now().to_string(),
+                last_seen: Timestamp::now().to_string(),
             }
         };
 
@@ -54,8 +54,8 @@ impl ChatServer {
                     color: "orange".to_string(),
                     expression: "happy".to_string(),
                 },
-                created_at: Utc::now(),
-                last_seen: Utc::now(),
+                created_at: Timestamp::now(),
+                last_seen: Timestamp::now(),
             });
 
         // Update fields if provided
@@ -72,7 +72,7 @@ impl ChatServer {
         }
 
         // Update last seen
-        persisted_profile.last_seen = Utc::now();
+        persisted_profile.last_seen = Timestamp::now();
 
         // Save to persistence
         state

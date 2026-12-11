@@ -2,7 +2,7 @@
 //!
 //! [`SessionService`] routes a login payload to a registered
 //! `ras_identity_core::IdentityProvider`, collects permissions from an optional
-//! `UserPermissions` source, and returns an HMAC-signed JWT. [`JwtAuthProvider`] implements
+//! `UserPermissions` source, and returns a signed JWT. [`JwtAuthProvider`] implements
 //! `ras_auth_core::AuthProvider` on top of [`SessionService::verify_session`], so the
 //! generated services accept those tokens.
 //!
@@ -10,28 +10,51 @@
 //! subject is only unique within its provider. It is the JWT `sub` claim and
 //! `AuthenticatedUser::user_id`; [`user_id`] builds it from a verified identity.
 //!
-//! [`SessionConfig::new`] takes the secret, issuer and audience, and rejects short or
-//! placeholder secrets. By default sessions last 24 hours and are recorded in an in-memory
-//! registry, so [`SessionService::end_session`] revokes a token at once; that registry is
-//! per process, so a restart ends every session. Permissions are copied into the token at
-//! login and are not reloaded on verify.
+//! Tokens are signed in one of two ways. [`SessionService::new`] signs with HMAC and a
+//! shared secret: [`SessionConfig::new`] takes the secret, issuer and audience, and rejects
+//! short or placeholder secrets. [`SessionService::with_key_ring`] signs with an Ed25519,
+//! ECDSA or RSA key from a [`KeyRing`], and other services verify through the published JWKS with a
+//! [`SessionValidator`], without holding anything that could sign.
 //!
-//! The crate has no Cargo features. See the
+//! By default sessions last 24 hours and are recorded in an in-memory registry, so
+//! [`SessionService::end_session`] revokes a token at once; that registry is per process, so
+//! a restart ends every session. Permissions are copied into the token at login and are not
+//! reloaded on verify.
+//!
+//! # Cargo features
+//!
+//! - `rust-crypto` (default): asymmetric signatures from the RustCrypto crates.
+//! - `aws-lc-rs`: asymmetric signatures from aws-lc-rs. It wins when both are enabled.
+//! - `axum`: [`jwks_router`], a route that serves the key ring's JWKS document.
+//! - `reqwest`, `reqwest-no-provider`: `ReqwestHttpClient`, for a [`RemoteJwks`].
+//!
+//! HMAC signing needs none of them. See the
 //! [README](https://github.com/JedimEmO/rust-api-stack/blob/master/crates/identity/ras-identity-session/README.md)
-//! for configuration, verification order and revocation.
+//! for configuration, verification order, key rotation and revocation.
 mod auth;
 mod claims;
 mod config;
 mod jwt;
 mod session;
+mod validator;
 
 pub use auth::JwtAuthProvider;
 pub use claims::JwtClaims;
 pub use config::SessionConfig;
 pub use jwt::JwtAlgorithm;
 use ras_identity_core::{IdentityError, VerifiedIdentity};
+#[cfg(feature = "reqwest-no-provider")]
+pub use ras_jwt_core::http::ReqwestHttpClient;
+pub use ras_jwt_core::{
+    CryptoBackend, HttpClient, HttpClientError, HttpLimits, Jwk, JwkSet, JwtError, JwtValidator,
+    KeyRing, KeySet, KeySource, RemoteJwks, RemoteJwksConfig, SignatureAlgorithm, SigningKey,
+    Validation, VerificationKey, crypto_backend,
+};
+#[cfg(feature = "axum")]
+pub use ras_jwt_core::{JWKS_PATH, jwks_router};
 pub use session::SessionService;
 use thiserror::Error;
+pub use validator::{JwksAuthProvider, SessionValidator};
 
 /// Clock-skew leeway applied to the `iat` and `nbf` claims: a token whose
 /// `iat`/`nbf` lies further than this in the future is rejected.
@@ -74,4 +97,12 @@ pub enum SessionError {
 
     #[error("Invalid session configuration: {0}")]
     InvalidConfig(String),
+}
+
+/// Maps a refusal from the asymmetric path to the session error type.
+pub(crate) fn jwt_error(error: JwtError) -> SessionError {
+    match error {
+        JwtError::Expired => SessionError::TokenExpired,
+        other => SessionError::JwtError(other.to_string()),
+    }
 }

@@ -4,15 +4,20 @@ JWT sessions for Rust API Stack services.
 `SessionService` turns a login verified by an `IdentityProvider` into a signed JWT,
 and `JwtAuthProvider` lets the generated services accept that JWT as their `AuthProvider`.
 
-Tokens are signed with HMAC (`HS256`, `HS384` or `HS512`) and a shared secret.
-The service does not issue refresh tokens, and does not read tokens from other issuers
-such as an OIDC provider's RS256 tokens.
+Tokens are signed in one of two ways.
+With HMAC (`HS256`, `HS384` or `HS512`), one shared secret both signs and verifies.
+With an asymmetric key (`EdDSA` on Ed25519, or `ES256`), the issuer holds the private key,
+and other services verify through its published JWKS.
+
+The service does not issue refresh tokens.
+It verifies its own tokens only;
+for an OpenID Connect provider's `id_token`, see `ras-identity-oidc`.
 
 ## Installation
 
 ```toml
 [dependencies]
-ras-identity-session = "0.4"
+ras-identity-session = "0.5"
 ras-identity-local = "0.3" # or another IdentityProvider
 ```
 
@@ -90,14 +95,14 @@ The session service does not link identities.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `jwt_ttl` | 24 hours | Token lifetime. Must be positive. |
-| `algorithm` | `JwtAlgorithm::HS256` | HMAC algorithm. Tokens with any other `alg` header are rejected. |
+| `jwt_ttl` | 24 hours | Token lifetime, a `std::time::Duration`. At least one second. |
+| `algorithm` | `JwtAlgorithm::HS256` | HMAC algorithm. Tokens with any other `alg` header are rejected. Not used with a key ring. |
 | `enforce_active_sessions` | `true` | Keep a registry of live sessions, so they can be revoked. |
 | `max_sessions_per_user` | 32 | Sessions per user in the registry; the oldest is evicted at the cap. |
 | `iss`, `aud` | the arguments | Written into each token and required to match on verify. |
 
 Change a field with struct update syntax, for example
-`SessionConfig { jwt_ttl: chrono::Duration::hours(1), ..config }`.
+`SessionConfig { jwt_ttl: std::time::Duration::from_secs(3600), ..config }`.
 `SessionService::new` validates the config again, so an invalid edit fails there.
 
 The secret is used as raw bytes; a hex string is not decoded.
@@ -111,12 +116,109 @@ so a token minted by another service that shares the secret is rejected here.
 `SessionConfig::new_unscoped(secret)` and `allow_unscoped_tokens()` opt out;
 use them only for a single service whose secret is never shared.
 
+## Signing with asymmetric keys
+
+A shared secret works while one service both issues and verifies.
+With several services it becomes a liability:
+every service that verifies a token holds the secret, and can therefore also sign one.
+
+`SessionService::with_key_ring` signs with a private key instead.
+
+```rust
+use ras_identity_session::{KeyRing, SessionConfig, SessionService, SignatureAlgorithm, SigningKey};
+use std::sync::Arc;
+
+// A PKCS#8 key, for instance from `openssl genpkey -algorithm ed25519`.
+let pem = std::fs::read("session-key.pem")?;
+let key = SigningKey::from_pem("2026-12", SignatureAlgorithm::EdDsa, &pem)?;
+let ring = Arc::new(KeyRing::new(key));
+
+let config = SessionConfig::new_asymmetric("https://auth.example.com", "orders")?;
+let session_service = Arc::new(SessionService::with_key_ring(config, ring.clone())?);
+```
+
+Everything else stays the same: `begin_session`, `verify_session`, `end_session` and `JwtAuthProvider`.
+The token header carries the key's ID and algorithm,
+and `SignatureAlgorithm::Es256` with a P-256 key works the same way.
+
+`SessionConfig::new_asymmetric` leaves `jwt_secret` empty.
+`SessionService::new` refuses such a config,
+so an asymmetric setup cannot fall back to HMAC with an empty secret.
+
+### Publishing the keys
+
+Other services need the public keys.
+With the `axum` feature, `jwks_router` serves them at `/.well-known/jwks.json`:
+
+```rust
+use ras_identity_session::jwks_router;
+
+let app = axum::Router::new().merge(jwks_router(ring.clone()));
+```
+
+Without axum, `ring.jwks()` returns the document, and it serializes with serde.
+
+### Verifying in another service
+
+A service that did not issue the tokens verifies them with a `SessionValidator`.
+It holds public keys only.
+
+```rust
+use ras_identity_session::{JwksAuthProvider, RemoteJwks, ReqwestHttpClient, SessionValidator};
+
+let jwks = Arc::new(RemoteJwks::new(
+    "https://auth.example.com/.well-known/jwks.json",
+    Arc::new(ReqwestHttpClient::new()?), // needs the `reqwest` feature
+));
+jwks.spawn_refresh();
+
+let validator = SessionValidator::new(jwks, "https://auth.example.com", "orders");
+let auth_provider = JwksAuthProvider::new(validator);
+```
+
+`JwksAuthProvider` is an `AuthProvider`, like `JwtAuthProvider`, and goes to the same builder method.
+`RemoteJwks::new` takes any `HttpClient`; `ReqwestHttpClient` is one implementation.
+
+There is one difference from verifying in the issuer: this side has no session registry.
+A session the issuer ended with `end_session` stays valid here until its token expires.
+Keep `jwt_ttl` short when sessions are verified this way.
+
+The audience matters more here, too.
+A `SessionValidator` for `orders` refuses a token issued for `billing`,
+so issue each service its own audience and a stolen token is useful in one place only.
+
+### Rotating keys
+
+A rotation is three calls on the `KeyRing`, spread over time:
+
+```rust
+ring.publish(next_key.verification_key())?; // in the JWKS, not signing yet
+// wait until every validator has refreshed its key set
+ring.rotate(next_key);                      // new sessions are signed with it
+// wait for `jwt_ttl`, plus a minute of clock leeway
+ring.retire("2026-11")?;                    // the old key's sessions are refused
+```
+
+Sessions signed by the old key keep verifying until it is retired,
+in the issuer and in every `SessionValidator`.
+The [`ras-jwt-core` README](../../core/ras-jwt-core/README.md#rotating-keys) explains the waiting,
+and how a validator limits its key fetches.
+
+### The algorithm is pinned to the key
+
+Every published key verifies exactly one algorithm.
+A token whose header names another one is refused, and so is `alg: none`.
+A service built with `with_key_ring` refuses every HMAC token,
+including one "signed" with the public key as the HMAC secret.
+
 ## Verification
 
 `verify_session` checks, in order:
 
 1. The token has three segments, its `alg` matches the configured algorithm,
    and its HMAC signature is valid. The signature is compared in constant time.
+   With a key ring, the `kid` names a published key, `alg` is that key's algorithm,
+   and the signature verifies under it.
 2. `exp` is in the future. There is no leeway on expiry.
 3. `iat`, and `nbf` when present, are no more than 60 seconds in the future.
 4. `iss` and `aud` match the configured values, when configured.
@@ -169,9 +271,26 @@ Keep `jwt_ttl` short when permissions change often and revocation is off.
 The claims are signed, not encrypted.
 Anyone holding the token can read them, so keep secrets out of identity metadata.
 
+## Cargo features
+
+| Feature | Effect |
+| --- | --- |
+| `rust-crypto` (default) | Asymmetric signatures from the RustCrypto crates |
+| `aws-lc-rs` | Asymmetric signatures from aws-lc-rs; wins when both are enabled |
+| `axum` | `jwks_router` |
+| `reqwest` | `ReqwestHttpClient`, with rustls and the ring crypto provider |
+| `reqwest-no-provider` | `ReqwestHttpClient` without a crypto provider; rustls uses the one the process installed, and `ReqwestHttpClient::new` panics when there is none |
+
+HMAC signing needs none of them.
+To build on aws-lc-rs alone:
+
+```toml
+ras-identity-session = { version = "0.5", default-features = false, features = ["aws-lc-rs"] }
+```
+
 ## Checks
 
 ```bash
-cargo test -p ras-identity-session --locked
+cargo test -p ras-identity-session --all-features --locked
 cargo clippy -p ras-identity-session --all-targets --all-features --locked -- -D warnings
 ```

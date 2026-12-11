@@ -115,7 +115,7 @@ impl ChatServiceService for ChatServer {
         let notification = SystemAnnouncementNotification {
             message: "Welcome to the chat server! Please authenticate to continue.".to_string(),
             level: AnnouncementLevel::Info,
-            timestamp: Utc::now().to_rfc3339(),
+            timestamp: Timestamp::now().to_string(),
         };
 
         let notification_msg = ras_jsonrpc_bidirectional_types::ServerNotification {
@@ -240,7 +240,7 @@ impl ChatServiceService for ChatServer {
                 user.user_id
             ),
             level: AnnouncementLevel::Info,
-            timestamp: Utc::now().to_rfc3339(),
+            timestamp: Timestamp::now().to_string(),
         };
 
         let notification_msg = ras_jsonrpc_bidirectional_types::ServerNotification {

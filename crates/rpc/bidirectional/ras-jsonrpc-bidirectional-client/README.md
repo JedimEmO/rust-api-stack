@@ -21,7 +21,7 @@ On native targets the default `native` feature uses `tokio-tungstenite`:
 
 ```toml
 [dependencies]
-ras-jsonrpc-bidirectional-client = "0.4"
+ras-jsonrpc-bidirectional-client = "0.5"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -29,7 +29,7 @@ In the browser the `wasm` feature uses the `web-sys` WebSocket:
 
 ```toml
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-ras-jsonrpc-bidirectional-client = { version = "0.4", default-features = false, features = ["wasm"] }
+ras-jsonrpc-bidirectional-client = { version = "0.5", default-features = false, features = ["wasm"] }
 ```
 
 ## Calling the server

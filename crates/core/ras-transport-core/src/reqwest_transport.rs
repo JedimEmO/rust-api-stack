@@ -5,7 +5,7 @@
 //! pipe**: it never inspects status — the generated client calls
 //! [`crate::TransportResponse::error_for_status`].
 
-#![cfg(feature = "reqwest")]
+#![cfg(feature = "reqwest-no-provider")]
 
 use futures_util::StreamExt;
 
@@ -23,6 +23,12 @@ pub struct ReqwestTransport {
 
 impl ReqwestTransport {
     /// Construct with a default `reqwest::Client`.
+    ///
+    /// # Panics
+    ///
+    /// With the `reqwest-no-provider` feature and without `reqwest`, no TLS crypto
+    /// provider is compiled in. This then panics unless the process has installed one
+    /// with `rustls::crypto::CryptoProvider::install_default`.
     pub fn new() -> Self {
         Self::from_client(reqwest::Client::new())
     }

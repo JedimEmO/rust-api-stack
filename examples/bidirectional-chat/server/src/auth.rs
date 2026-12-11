@@ -2,7 +2,7 @@ use crate::config;
 use bidirectional_chat_api::auth::{
     HealthResponse, LoginRequest, LoginResponse, RegisterRequest, RegisterResponse,
 };
-use chrono::Utc;
+use jiff::Timestamp;
 use ras_identity_core::{UserPermissions, VerifiedIdentity};
 use ras_identity_local::LocalUserProvider;
 use ras_identity_session::SessionService;
@@ -120,7 +120,7 @@ impl AuthHandlers {
     async fn handle_health(&self) -> RestResult<HealthResponse> {
         Ok(RestResponse::ok(HealthResponse {
             status: "OK".to_string(),
-            timestamp: Utc::now().to_rfc3339(),
+            timestamp: Timestamp::now().to_string(),
         }))
     }
 }

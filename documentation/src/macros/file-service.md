@@ -68,6 +68,7 @@ The `ras-file-macro` features are:
 | `server` | yes | Emits the handler trait, the router builder, and the OpenAPI functions. |
 | `client` | no | Emits the client, its builder with `build_with_transport(...)`, and the multipart builders. |
 | `reqwest` | yes | Implies `client`, and adds a `build()` that uses `ras_transport_core::ReqwestTransport`. |
+| `reqwest-no-provider` | no | As `reqwest`, without a TLS crypto provider; see [Clients without ring](../generated-specs-and-clients.md#clients-without-ring). |
 | `fs` | no | Implies `client`, and enables `ras-transport-core/fs` for streaming file parts from disk. |
 | `permissions` | no | Emits a permission manifest; see [Permission manifests](#permission-manifests). |
 

@@ -161,7 +161,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "user_activity",
             Some(json!({
                 "action": "example_run",
-                "timestamp": chrono::Utc::now().to_rfc3339()
+                "timestamp": jiff::Timestamp::now().to_string()
             })),
         )
         .await

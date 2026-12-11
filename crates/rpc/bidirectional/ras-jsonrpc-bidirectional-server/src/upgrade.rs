@@ -266,7 +266,7 @@ fn create_metadata_from_headers(headers: &HeaderMap) -> serde_json::Value {
 
     metadata.insert(
         "connected_at".to_string(),
-        serde_json::Value::String(chrono::Utc::now().to_rfc3339()),
+        serde_json::Value::String(jiff::Timestamp::now().to_string()),
     );
 
     serde_json::Value::Object(metadata)
@@ -478,7 +478,9 @@ mod tests {
             .get("connected_at")
             .and_then(serde_json::Value::as_str)
             .expect("connected_at timestamp");
-        chrono::DateTime::parse_from_rfc3339(connected_at).expect("valid timestamp");
+        connected_at
+            .parse::<jiff::Timestamp>()
+            .expect("valid timestamp");
     }
 
     #[tokio::test]

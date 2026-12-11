@@ -47,6 +47,7 @@ The macro crate has these features:
 | `server` | yes | The handler trait and the router builder. |
 | `client` | through `reqwest` | The client and its builder, with `build_with_transport(...)`. |
 | `reqwest` | yes | `client`, plus the reqwest-backed `build()` on the client builder. |
+| `reqwest-no-provider` | no | As `reqwest`, without a TLS crypto provider; see [Clients without ring](../generated-specs-and-clients.md#clients-without-ring). |
 | `permissions` | no | A permission manifest; see [Permission manifests](../permission-manifests.md). |
 
 The OpenRPC functions are emitted in every build when `openrpc` is on,

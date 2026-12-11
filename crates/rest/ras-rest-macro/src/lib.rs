@@ -16,6 +16,8 @@
 //! * `server` (default): the handler trait, the router builder and the OpenAPI functions.
 //! * `client`: the client and its builder, with `build_with_transport`.
 //! * `reqwest` (default): `client`, plus the reqwest-backed `build()` on the client builder.
+//! * `reqwest-no-provider`: as `reqwest`, without the ring TLS crypto provider; the process
+//!   installs one.
 //! * `permissions`: a permission manifest built from the auth requirements, using
 //!   `ras-permission-manifest`.
 //!
@@ -69,7 +71,8 @@ mod static_hosting;
 ///   caller.
 ///
 /// Handler arguments come in this order: the caller or user, the headers when `headers: true`,
-/// the path parameters, the query parameters, and the body.
+/// the extensions when `extensions: true`, the path parameters, the query parameters, and the
+/// body.
 ///
 /// # Request bodies and `Content-Type`
 ///
@@ -107,6 +110,8 @@ mod static_hosting;
 ///   unredacted (it contains the caller's `Authorization`, `Cookie` and CSRF headers), so do not
 ///   log or forward it as it is; `ras_auth_core::redact_sensitive_headers_for_auth_transport`
 ///   removes them.
+/// * `extensions: true`: passes a clone of the request's `axum::http::Extensions` to the handler,
+///   after the headers. It holds what tower and axum layers around the router inserted.
 /// * `examples: [...]`: request examples with their response or error, in the OpenAPI document.
 /// * `version: label` and `versions: [...]`: see below.
 ///

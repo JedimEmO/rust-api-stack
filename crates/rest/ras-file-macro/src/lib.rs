@@ -19,6 +19,8 @@
 //! - `client`: client, `build_with_transport(...)` and multipart builders.
 //! - `reqwest` (default): implies `client` and adds a `build()` that uses
 //!   `ras_transport_core::ReqwestTransport`.
+//! - `reqwest-no-provider`: as `reqwest`, without the ring TLS crypto provider;
+//!   the process installs one.
 //! - `fs`: implies `client` and enables streaming file parts from disk. The
 //!   generated helper is also gated on an `fs` feature of the invoking crate.
 //! - `permissions`: emits a permission manifest built on

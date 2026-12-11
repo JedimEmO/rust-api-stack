@@ -15,7 +15,10 @@
 //! # Cargo features
 //!
 //! - `reqwest`: `ReqwestTransport`, a network transport for native and WASM
-//!   targets.
+//!   targets. On native targets it uses rustls with the ring crypto provider.
+//! - `reqwest-no-provider`: `ReqwestTransport` without a crypto provider
+//!   compiled in. rustls uses the one the process installed, and ring is not a
+//!   dependency.
 //! - `fs`: native streaming of file parts from disk
 //!   (`MultipartBuilder::file_path` and `MultipartBuilder::stream_part`).
 //! - `axum-test`: `AxumTestTransport`, an in-process transport over
@@ -45,7 +48,7 @@ pub mod multipart;
 pub mod request;
 pub mod response;
 
-#[cfg(feature = "reqwest")]
+#[cfg(feature = "reqwest-no-provider")]
 pub mod reqwest_transport;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "axum-test"))]
@@ -56,7 +59,7 @@ pub use multipart::MultipartBuilder;
 pub use request::{RequestBody, TransportRequest};
 pub use response::TransportResponse;
 
-#[cfg(feature = "reqwest")]
+#[cfg(feature = "reqwest-no-provider")]
 pub use reqwest_transport::ReqwestTransport;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "axum-test"))]

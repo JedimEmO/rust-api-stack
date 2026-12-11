@@ -1,0 +1,19 @@
+# Dex configuration for the ignored test in ../dex_login.rs.
+# The mockCallback connector signs a fixed user in without a form.
+issuer: http://127.0.0.1:5556/dex
+storage:
+  type: memory
+web:
+  http: 0.0.0.0:5556
+oauth2:
+  skipApprovalScreen: true
+staticClients:
+  - id: ras-test-client
+    name: RAS test client
+    secret: ras-test-secret
+    redirectURIs:
+      - http://127.0.0.1:5555/callback
+connectors:
+  - type: mockCallback
+    id: mock
+    name: Mock

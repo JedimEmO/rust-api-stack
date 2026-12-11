@@ -25,7 +25,7 @@ pub fn generate_client(definition: &FileServiceDefinition) -> TokenStream {
     } else {
         quote! {}
     };
-    let build_method = if definition.feature_gated || cfg!(feature = "reqwest") {
+    let build_method = if definition.feature_gated || cfg!(feature = "reqwest-no-provider") {
         quote! {
             #cfg_reqwest
             pub fn build(

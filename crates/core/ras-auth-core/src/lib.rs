@@ -11,7 +11,9 @@
 //!   [`AuthError`]. Its default `check_permissions` requires every listed permission.
 //! - [`Caller`] is what an `OPTIONAL_AUTH` handler receives: anonymous or authenticated.
 //! - [`authorize_request`] and [`resolve_caller`] run the credential, CSRF, authentication
-//!   and permission steps for the generated REST and file servers.
+//!   and permission steps for the generated REST and file servers. Their
+//!   `_with_extensions` variants also hand the request's `http::Extensions` to
+//!   [`AuthProvider::authenticate_request`].
 //! - [`check_permission_groups`] implements the OR-of-AND permission groups of
 //!   `WITH_PERMISSIONS([...] | [...])`.
 //! - [`AuthTransportConfig`], [`AuthCookieConfig`] and [`CsrfConfig`] decide whether the
@@ -191,6 +193,29 @@ pub trait AuthProvider: Send + Sync + 'static {
     /// * `Ok(AuthenticatedUser)` if the token is valid
     /// * `Err(AuthError)` if validation fails
     fn authenticate(&self, token: String) -> AuthFuture<'_>;
+
+    /// Validates a token for an HTTP request, with the request's extensions in reach.
+    ///
+    /// The generated servers call this method, not [`AuthProvider::authenticate`], for
+    /// every credential that arrives on an HTTP request. The default ignores `extensions`
+    /// and delegates to `authenticate`, so a provider that only validates tokens does not
+    /// implement it.
+    ///
+    /// Override it when the decision depends on something a tower or axum layer attached
+    /// to the request, such as the peer identity from a mutual-TLS handshake. Extensions
+    /// are set by the server side only; a client cannot forge them the way it can a header.
+    ///
+    /// `extensions` is empty when the caller has no request at hand: the plain
+    /// [`authorize_request`] and [`resolve_caller`] functions, and the session
+    /// revalidation of a WebSocket connection, which runs long after the upgrade request.
+    fn authenticate_request<'a>(
+        &'a self,
+        token: String,
+        extensions: &'a http::Extensions,
+    ) -> AuthFuture<'a> {
+        let _ = extensions;
+        self.authenticate(token)
+    }
 
     /// Checks if the authenticated user has the required permissions.
     ///

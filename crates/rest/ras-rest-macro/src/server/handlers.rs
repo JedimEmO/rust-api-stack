@@ -22,6 +22,11 @@ pub(super) fn generate_handler_body(
                 args.push(quote! { headers.clone() });
             }
 
+            // Opt-in request extensions (after the headers)
+            if endpoint.with_extensions {
+                args.push(quote! { __ras_extensions.clone() });
+            }
+
             if endpoint.path_params.len() == 1 {
                 args.push(quote! { path_params });
             } else {
@@ -72,6 +77,11 @@ pub(super) fn generate_handler_body(
                 args.push(quote! { headers.clone() });
             }
 
+            // Opt-in request extensions (after the headers)
+            if endpoint.with_extensions {
+                args.push(quote! { __ras_extensions.clone() });
+            }
+
             if endpoint.path_params.len() == 1 {
                 args.push(quote! { path_params });
             } else {
@@ -112,9 +122,10 @@ pub(super) fn generate_handler_body(
                 // Best-effort authentication for an OPTIONAL_AUTH route: never
                 // rejected — Caller::Anonymous when no/invalid credential is
                 // present, Caller::Authenticated otherwise.
-                let caller = ras_auth_core::resolve_caller(
+                let caller = ras_auth_core::resolve_caller_with_extensions(
                     #method,
                     &headers,
+                    &__ras_extensions,
                     &auth_transport,
                     auth_provider.as_deref(),
                 ).await;
@@ -131,6 +142,11 @@ pub(super) fn generate_handler_body(
             // Opt-in request headers (after the user, before path params)
             if endpoint.with_headers {
                 args.push(quote! { headers.clone() });
+            }
+
+            // Opt-in request extensions (after the headers)
+            if endpoint.with_extensions {
+                args.push(quote! { __ras_extensions.clone() });
             }
 
             if endpoint.path_params.len() == 1 {
@@ -172,9 +188,10 @@ pub(super) fn generate_handler_body(
             quote! {
                 // Authenticate and authorize: credential → CSRF → authenticate
                 // → OR-of-AND permission groups (shared ras-auth-core pipeline)
-                let user = match ras_auth_core::authorize_request(
+                let user = match ras_auth_core::authorize_request_with_extensions(
                     #method,
                     &headers,
+                    &__ras_extensions,
                     &auth_transport,
                     auth_provider.as_deref(),
                     &required_permission_groups,
