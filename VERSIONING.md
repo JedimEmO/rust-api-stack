@@ -50,6 +50,16 @@ so the first version of a new crate is published by hand with an API token:
 cargo publish -p <new-crate> --locked
 ```
 
+cargo requires every dependency version of the crate to be on crates.io, test dependencies included.
+If the new crate depends on a version in this workspace that is not published yet,
+publish that crate by hand first, in dependency order.
+The workflow tags only what it publishes, so tag the crates published by hand:
+
+```bash
+git tag <crate>-v<version>
+git push origin <crate>-v<version>
+```
+
 Then register the Release workflow as its trusted publisher.
 Create a crates.io API token with the `trusted-publishing` scope, and run:
 
