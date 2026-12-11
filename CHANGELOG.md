@@ -6,7 +6,7 @@ Each crate has its own version;
 
 ## [Unreleased]
 
-## 2026-12-09
+## 2026-12-11
 
 | Crate | Version |
 | --- | --- |
