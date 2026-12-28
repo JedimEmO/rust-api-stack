@@ -92,7 +92,7 @@ For one crate with both the server and the client:
 
 ```toml
 [dependencies]
-ras-jsonrpc-macro = "0.4"
+ras-jsonrpc-macro = "0.5"
 ras-jsonrpc-core = "0.3"
 ras-jsonrpc-types = "0.3"
 ras-transport-core = { version = "0.2", features = ["reqwest"] }

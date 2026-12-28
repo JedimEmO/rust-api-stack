@@ -93,7 +93,7 @@ For one crate with both the server and the client:
 
 ```toml
 [dependencies]
-ras-rest-macro = "0.4"
+ras-rest-macro = "0.5"
 ras-rest-core = "0.2"
 ras-auth-core = "0.3"
 ras-transport-core = { version = "0.2", features = ["reqwest"] }

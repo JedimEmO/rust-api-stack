@@ -92,6 +92,8 @@ pub fn generate_openapi_code(
             auth_optional: bool,
             permissions: Vec<String>,
             permission_groups: Vec<Vec<String>>,
+            /// The resource and action the server checks before the handler.
+            access: Option<(&'static str, &'static str)>,
             /// `None` when the endpoint takes no body.
             request_schema: Option<serde_json::Value>,
             /// `None` for `()`, which is sent as JSON `null`.

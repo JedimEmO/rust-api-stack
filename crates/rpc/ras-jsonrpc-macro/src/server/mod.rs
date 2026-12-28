@@ -2,6 +2,7 @@
 
 use crate::ast::*;
 use quote::quote;
+use ras_access_codegen::HookStyle;
 mod dispatch;
 mod http;
 
@@ -15,31 +16,33 @@ pub(crate) fn generate_server_code(service_def: &ServiceDefinition) -> proc_macr
         let request_type = &method.request_type;
         let response_type = &method.response_type;
 
-        match &method.auth {
-            AuthRequirement::Unauthorized => {
-                quote! {
-                    fn #method_name(&self, request: #request_type) -> impl std::future::Future<Output = Result<#response_type, Box<dyn std::error::Error + Send + Sync>>> + Send;
-                }
-            }
-            AuthRequirement::OptionalAuth => {
-                quote! {
-                    fn #method_name(&self, caller: ras_jsonrpc_core::Caller, request: #request_type) -> impl std::future::Future<Output = Result<#response_type, Box<dyn std::error::Error + Send + Sync>>> + Send;
-                }
-            }
+        let caller = match &method.auth {
+            AuthRequirement::Unauthorized => quote! {},
+            AuthRequirement::OptionalAuth => quote! { caller: ras_jsonrpc_core::Caller, },
             AuthRequirement::WithPermissions(_) => {
-                quote! {
-                    fn #method_name(&self, user: &ras_jsonrpc_core::AuthenticatedUser, request: #request_type) -> impl std::future::Future<Output = Result<#response_type, Box<dyn std::error::Error + Send + Sync>>> + Send;
-                }
+                quote! { user: &ras_jsonrpc_core::AuthenticatedUser, }
             }
+        };
+        let resource = service_def.access.handler_parameter(method.access.as_ref());
+
+        quote! {
+            fn #method_name(&self, #caller #resource request: #request_type) -> impl std::future::Future<Output = Result<#response_type, Box<dyn std::error::Error + Send + Sync>>> + Send;
         }
     });
 
     let http_methods = http::generate_http_methods(service_def);
+    let access_definitions = service_def.access.definitions();
+    let access_items = service_def
+        .access
+        .trait_items(&quote! { ras_jsonrpc_core }, HookStyle::ReturnsFuture);
 
     quote! {
+        #access_definitions
+
         /// Generated service trait
         #[allow(private_interfaces, private_bounds)]
         pub trait #service_trait_name: Send + Sync + 'static {
+            #access_items
             #(#trait_methods)*
         }
 

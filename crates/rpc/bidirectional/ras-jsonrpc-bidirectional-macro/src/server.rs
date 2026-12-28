@@ -5,6 +5,7 @@
 
 use crate::{AuthRequirement, BidirectionalServiceDefinition};
 use quote::quote;
+use ras_access_codegen::{CallerExpr, Enforcement, HookStyle};
 
 pub fn generate_server_code(
     service_def: &BidirectionalServiceDefinition,
@@ -40,12 +41,15 @@ pub fn generate_server_code(
             AuthRequirement::WithPermissions(_) => quote! { user: &#auth::AuthenticatedUser, },
         };
 
+        let resource = service_def.access.handler_parameter(method.access.as_ref());
+
         quote! {
             async fn #method_name(
                 &self,
                 client_id: #types::ConnectionId,
                 connection_manager: &dyn #types::ConnectionManager,
                 #caller_param
+                #resource
                 request: #request_type,
             ) -> ::std::result::Result<#response_type, #handler_error>;
         }
@@ -57,8 +61,10 @@ pub fn generate_server_code(
         let method_str = method_name.to_string();
         let request_type = &method.request_type;
 
-        let (auth_check, caller_arg) = match &method.auth {
-            AuthRequirement::Unauthorized => (quote! {}, quote! {}),
+        let (auth_check, caller_arg, caller) = match &method.auth {
+            AuthRequirement::Unauthorized => {
+                (quote! {}, quote! {}, CallerExpr::Caller(quote! {}))
+            }
             AuthRequirement::OptionalAuth => (
                 quote! {
                     // OPTIONAL_AUTH: never rejected; the handler gets the
@@ -68,6 +74,7 @@ pub fn generate_server_code(
                     );
                 },
                 quote! { caller, },
+                CallerExpr::Caller(quote! { &caller }),
             ),
             AuthRequirement::WithPermissions(groups) => {
                 let groups = groups.iter().map(|group| {
@@ -96,18 +103,33 @@ pub fn generate_server_code(
                         }
                     },
                     quote! { &user, },
+                    CallerExpr::User(quote! { user.as_ref() }),
                 )
             }
         };
+
+        let (access_check, resource) = service_def.access.enforce(
+            method.access.as_ref(),
+            Enforcement {
+                runtime: &auth,
+                service: quote! { self.service },
+                operation: &method_str,
+                caller,
+                parameter: &|field| quote! { params.#field },
+                request: Some(quote! { params }),
+                deny: &|error| quote! { return Err(#error.into()); },
+            },
+        );
 
         quote! {
             #method_str => {
                 #auth_check
                 let id = request.id;
                 let params: #request_type = #private::decode_params(request.params)?;
+                #access_check
                 let result = self
                     .service
-                    .#method_name(context.id, self.connection_manager.as_ref(), #caller_arg params)
+                    .#method_name(context.id, self.connection_manager.as_ref(), #caller_arg #resource params)
                     .await;
                 #private::handler_response(id, result)
             }
@@ -186,7 +208,12 @@ pub fn generate_server_code(
         }
     });
 
+    let access_definitions = service_def.access.definitions();
+    let access_items = service_def.access.trait_items(&auth, HookStyle::AsyncTrait);
+
     quote! {
+        #access_definitions
+
         /// Typed handle to one connected client: send it notifications and call its methods.
         pub struct #client_handle_name<'a> {
             client_id: #types::ConnectionId,
@@ -253,6 +280,7 @@ pub fn generate_server_code(
         /// callbacks and the topic subscription policy.
         #[#async_trait]
         pub trait #service_trait_name: Send + Sync + 'static {
+            #access_items
             #(#trait_methods)*
 
             /// Called when a client connects

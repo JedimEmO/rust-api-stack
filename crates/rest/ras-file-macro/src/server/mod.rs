@@ -22,6 +22,7 @@ pub fn generate_server(definition: &FileServiceDefinition) -> TokenStream {
 
     let support_types = generate_support_types(definition);
     let trait_methods = generate_trait_methods(definition, &trait_name);
+    let access_definitions = definition.access.definitions();
     let handler_functions = generate_handlers(definition, &trait_name);
     let router_construction = generate_router_construction(&definition.endpoints, base_path);
     let usage_tracker_type = routes::usage_tracker_type();
@@ -31,6 +32,7 @@ pub fn generate_server(definition: &FileServiceDefinition) -> TokenStream {
         pub type #error_name = ::ras_file_core::FileError;
 
         #support_types
+        #access_definitions
 
         #[async_trait::async_trait]
         pub trait #trait_name: Send + Sync + 'static {

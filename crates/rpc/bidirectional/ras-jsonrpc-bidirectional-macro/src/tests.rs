@@ -175,3 +175,66 @@ fn test_unauthorized_and_bare_server_to_client_calls_parse() {
     let parsed: BidirectionalServiceDefinition = syn::parse_str(input).unwrap();
     assert_eq!(parsed.server_to_client_calls.len(), 2);
 }
+
+fn parse_with(service_fields: &str, method: &str, server_call: &str) -> syn::Result<()> {
+    syn::parse_str::<BidirectionalServiceDefinition>(&format!(
+        r#"{{
+            service_name: Board,
+            {service_fields}
+            client_to_server: [{method}],
+            server_to_client: [],
+            server_to_client_calls: [{server_call}]
+        }}"#
+    ))
+    .map(|_| ())
+}
+
+#[test]
+fn access_is_refused_where_it_would_not_be_enforced() {
+    const RESOURCES: &str = "resources: { task(id: u32): [read] },";
+    const GET: &str = r#"WITH_PERMISSIONS(["user"]) get(u32) -> u32"#;
+    let checked = format!("{GET} {{ access: task.read(id: self) }}");
+
+    parse_with(RESOURCES, &checked, "ask(u32) -> u32").expect("checked");
+    parse_with(&format!("feature_gated: true, {RESOURCES}"), &checked, "").expect("either order");
+    parse_with(&format!("{RESOURCES} feature_gated: true,"), &checked, "").expect("either order");
+    parse_with("", GET, "").expect("a service without resources is unchanged");
+
+    let twice = format!("{RESOURCES} {RESOURCES}");
+    let access_twice = format!("{GET} {{ access: in_handler, access: permission_only }}");
+    let cases = [
+        (RESOURCES, GET, "", "does not say how access"),
+        ("", &*checked, "", "needs a `resources"),
+        (
+            &*twice,
+            &*checked,
+            "",
+            "`resources` is given more than once",
+        ),
+        (
+            RESOURCES,
+            &*access_twice,
+            "",
+            "`access` is given more than once",
+        ),
+        (
+            RESOURCES,
+            "",
+            "ask(u32) -> u32 { access: task.read(id: self) }",
+            "has no caller",
+        ),
+        (
+            RESOURCES,
+            "OPTIONAL_AUTH get(u32) -> u32 { acess: in_handler }",
+            "",
+            "Expected access",
+        ),
+    ];
+    for (fields, method, call, expected) in cases {
+        let error = parse_with(fields, method, call).unwrap_err().to_string();
+        assert!(
+            error.contains(expected),
+            "{fields} {method} {call}: {error}"
+        );
+    }
+}

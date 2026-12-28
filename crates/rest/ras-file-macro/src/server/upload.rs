@@ -1,4 +1,4 @@
-use super::auth::{generate_auth_check, generate_permission_check};
+use super::auth::{generate_access_check, generate_auth_check, generate_permission_check};
 use super::routes::{generate_path_extraction, handler_state_type, tracked_handler};
 use super::types::{part_enum_name, part_variant_name, path_struct_name};
 use crate::parser::{
@@ -49,11 +49,13 @@ pub(super) fn generate_upload_handler(
         let count_ident = part_count_ident(part);
         quote! { let mut #count_ident: usize = 0; }
     });
+    let (access_check, resource) = generate_access_check(definition, endpoint, "POST");
     let state_type = handler_state_type();
     let tracked = tracked_handler(
         &path,
         quote! {
             #path_extraction
+            #access_check
 
             #content_length_limit
 
@@ -94,7 +96,7 @@ pub(super) fn generate_upload_handler(
             };
 
             let service = &state.0.0;
-            let mut upload_state = Some(match service.#begin(&ctx, &path_value).await {
+            let mut upload_state = Some(match service.#begin(&ctx, #resource &path_value).await {
                 Ok(upload_state) => upload_state,
                 Err(error) => return __ras_file_error_response(error),
             });

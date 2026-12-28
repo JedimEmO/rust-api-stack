@@ -1,5 +1,6 @@
 //! Parsed JSON-RPC service contract shared by parser and emitters.
 
+use ras_access_codegen::{Access, AccessRules, CallerKind};
 use syn::{Ident, Type};
 
 #[derive(Debug)]
@@ -17,6 +18,8 @@ pub(crate) struct ServiceDefinition {
     /// authenticated user). Defaults to `false` — the explorer is public when
     /// enabled, matching conventional API-explorer behavior.
     pub(crate) docs_require_auth: bool,
+    /// The declared resources, checked against the `access` option of every method.
+    pub(crate) access: AccessRules,
     pub(crate) methods: Vec<MethodDefinition>,
 }
 
@@ -45,6 +48,8 @@ pub(crate) struct MethodDefinition {
     pub(crate) version: Option<String>,
     pub(crate) wire_name: Option<String>,
     pub(crate) versions: Vec<MethodVersionDefinition>,
+    /// How access to the resource is decided. Covers the legacy versions as well.
+    pub(crate) access: Option<Access>,
     pub(crate) examples: Vec<MethodExample>,
 }
 
@@ -107,4 +112,14 @@ pub(crate) enum AuthRequirement {
     /// for auth reasons; the handler receives a `ras_jsonrpc_core::Caller`.
     OptionalAuth,
     WithPermissions(Vec<Vec<String>>), // Vec of permission groups - OR between groups, AND within groups
+}
+
+impl AuthRequirement {
+    pub(crate) fn caller_kind(&self) -> CallerKind {
+        match self {
+            Self::Unauthorized => CallerKind::Unidentified,
+            Self::OptionalAuth => CallerKind::Optional,
+            Self::WithPermissions(_) => CallerKind::Authenticated,
+        }
+    }
 }

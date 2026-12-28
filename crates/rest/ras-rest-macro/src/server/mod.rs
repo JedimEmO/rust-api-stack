@@ -2,6 +2,7 @@
 
 use crate::{ast::*, static_hosting};
 use quote::quote;
+use ras_access_codegen::HookStyle;
 mod auth;
 mod handlers;
 mod request;
@@ -24,26 +25,30 @@ pub(crate) fn generate_server_code(
         let handler_name = &endpoint.handler_name;
         let response_type = &endpoint.response_type;
 
-        let mut params = Vec::new();
+        let mut context = Vec::new();
         match &endpoint.auth {
             AuthRequirement::Unauthorized => {}
             AuthRequirement::OptionalAuth => {
-                params.push(quote! { caller: ras_auth_core::Caller });
+                context.push(quote! { caller: ras_auth_core::Caller });
             }
             AuthRequirement::WithPermissions(_) => {
-                params.push(quote! { user: &ras_auth_core::AuthenticatedUser });
+                context.push(quote! { user: &ras_auth_core::AuthenticatedUser });
             }
         }
 
         // Opt-in request headers (immediately after the caller/user)
         if endpoint.with_headers {
-            params.push(quote! { headers: axum::http::HeaderMap });
+            context.push(quote! { headers: axum::http::HeaderMap });
         }
 
         // Opt-in request extensions (after the headers)
         if endpoint.with_extensions {
-            params.push(quote! { extensions: axum::http::Extensions });
+            context.push(quote! { extensions: axum::http::Extensions });
         }
+
+        let resource = service_def.access.handler_parameter(endpoint.access.as_ref());
+
+        let mut params = Vec::new();
 
         for path_param in &endpoint.path_params {
             let param_name = &path_param.name;
@@ -62,7 +67,7 @@ pub(crate) fn generate_server_code(
         }
 
         quote! {
-            async fn #handler_name(&self, #(#params),*) -> ras_rest_core::RestResult<#response_type>;
+            async fn #handler_name(&self, #(#context,)* #resource #(#params),*) -> ras_rest_core::RestResult<#response_type>;
         }
     });
 
@@ -79,9 +84,9 @@ pub(crate) fn generate_server_code(
             &endpoint.query_params,
         ));
         route_registrations.push(generate_canonical_route_registration(
+            service_def,
             endpoint,
             &query_struct_name,
-            service_def.require_json_content_type,
         ));
         route_idx += 1;
 
@@ -92,11 +97,10 @@ pub(crate) fn generate_server_code(
                 &version.query_params,
             ));
             route_registrations.push(generate_legacy_route_registration(
-                &service_def.service_name,
+                service_def,
                 endpoint,
                 version,
                 &query_struct_name,
-                service_def.require_json_content_type,
             ));
             route_idx += 1;
         }
@@ -134,7 +138,14 @@ pub(crate) fn generate_server_code(
         quote! {}
     };
 
+    let access_definitions = service_def.access.definitions();
+    let access_items = service_def
+        .access
+        .trait_items(&quote! { ras_auth_core }, HookStyle::AsyncTrait);
+
     quote! {
+        #access_definitions
+
         /// Maximum accepted JSON body size in bytes
         #[allow(dead_code)]
         const __RAS_BODY_LIMIT: usize = #body_limit;
@@ -225,6 +236,7 @@ pub(crate) fn generate_server_code(
         #[async_trait::async_trait]
         #[allow(private_interfaces, private_bounds)]
         pub trait #service_trait_name: Send + Sync + 'static {
+            #access_items
             #(#trait_methods)*
         }
 

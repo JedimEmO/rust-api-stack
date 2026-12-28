@@ -4,6 +4,7 @@ use crate::{
 };
 use proc_macro2::{Ident, TokenStream};
 use quote::{quote, quote_spanned};
+use ras_access_codegen::spec_access;
 use syn::Type;
 use syn::spanned::Spanned;
 
@@ -102,6 +103,7 @@ pub(super) fn generate_endpoint_infos(
             };
             let permission_groups = permission_groups_for_spec(&endpoint.auth);
             let permission_groups_tokens = permission_groups_tokens(&permission_groups);
+            let access = spec_access(endpoint.access.as_ref());
 
             let request_schema = request_schema_tokens(endpoint.request_type.as_ref());
             let response_schema = response_schema_tokens(&endpoint.response_type);
@@ -122,6 +124,7 @@ pub(super) fn generate_endpoint_infos(
                     auth_optional: #auth_optional,
                     permissions: vec![#(#permissions.to_string()),*],
                     permission_groups: #permission_groups_tokens,
+                    access: #access,
                     request_schema: #request_schema,
                     response_schema: #response_schema,
                     path_params: vec![#(#path_params),*],
@@ -148,6 +151,7 @@ pub(super) fn generate_endpoint_infos(
                 let permission_groups_tokens = permission_groups_tokens.clone();
                 let summary = summary.clone();
                 let description = description.clone();
+                let access = access.clone();
 
                 quote! {
                     #endpoint_info_struct_name {
@@ -159,6 +163,7 @@ pub(super) fn generate_endpoint_infos(
                         auth_optional: #auth_optional,
                         permissions: vec![#(#permissions.to_string()),*],
                         permission_groups: #permission_groups_tokens,
+                        access: #access,
                         request_schema: #request_schema,
                         response_schema: #response_schema,
                         path_params: vec![#(#path_params),*],
@@ -274,6 +279,11 @@ pub(super) fn generate_paths(components_mod: &Ident) -> TokenStream {
                             }
                         });
                     }
+                }
+
+                if let Some((resource, action)) = endpoint.access {
+                    operation["x-resource-access"] = json!({ "resource": resource, "action": action });
+                    operation["responses"]["404"] = json!({ "description": "Not found" });
                 }
 
                 #components_mod::describe_rest_error_responses(&mut operation);

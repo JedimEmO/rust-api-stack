@@ -1,4 +1,4 @@
-use super::auth::{generate_auth_check, generate_permission_check};
+use super::auth::{generate_access_check, generate_auth_check, generate_permission_check};
 use super::routes::{generate_path_extraction, handler_state_type, tracked_handler};
 use super::types::path_struct_name;
 use crate::parser::{Endpoint, FileServiceDefinition};
@@ -17,11 +17,13 @@ pub(super) fn generate_download_handler(
     let auth = generate_auth_check(&endpoint.auth);
     let permission_check = generate_permission_check(&endpoint.auth);
     let path_extraction = generate_path_extraction(&endpoint.path_params, &path_struct);
+    let (access_check, resource) = generate_access_check(definition, endpoint, "GET");
     let state_type = handler_state_type();
     let tracked = tracked_handler(
         &path,
         quote! {
             #path_extraction
+            #access_check
 
             let ctx = ::ras_file_core::FileRequestContext::new(
                 method,
@@ -32,7 +34,7 @@ pub(super) fn generate_download_handler(
             );
 
             let service = &state.0.0;
-            match service.#handler_name(&ctx, path_value).await {
+            match service.#handler_name(&ctx, #resource path_value).await {
                 Ok(response) => __ras_file_download_response(response),
                 Err(error) => __ras_file_error_response(error),
             }

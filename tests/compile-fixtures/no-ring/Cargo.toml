@@ -13,16 +13,16 @@ readme = "README.md"
 [dependencies]
 # `reqwest-no-provider` in place of the default `reqwest`: the generated `build()`
 # is the same, and no TLS crypto provider is compiled in.
-ras-jsonrpc-macro = { path = "../../../crates/rpc/ras-jsonrpc-macro", version = "0.4.1", default-features = false, features = ["server", "reqwest-no-provider"] }
-ras-rest-macro = { path = "../../../crates/rest/ras-rest-macro", version = "0.4.1", default-features = false, features = ["server", "reqwest-no-provider"] }
+ras-jsonrpc-macro = { path = "../../../crates/rpc/ras-jsonrpc-macro", version = "0.5.0", default-features = false, features = ["server", "reqwest-no-provider"] }
+ras-rest-macro = { path = "../../../crates/rest/ras-rest-macro", version = "0.5.0", default-features = false, features = ["server", "reqwest-no-provider"] }
 ras-transport-core = { path = "../../../crates/core/ras-transport-core", version = "0.2.1", features = ["reqwest-no-provider"] }
-ras-jsonrpc-core = { path = "../../../crates/rpc/ras-jsonrpc-core", version = "0.3.1" }
-ras-jsonrpc-types = { path = "../../../crates/rpc/ras-jsonrpc-types", version = "0.3.0" }
-ras-rest-core = { path = "../../../crates/rest/ras-rest-core", version = "0.2.1" }
-ras-auth-core = { path = "../../../crates/core/ras-auth-core", version = "0.3.1" }
+ras-jsonrpc-core = { path = "../../../crates/rpc/ras-jsonrpc-core", version = "0.3.2" }
+ras-jsonrpc-types = { path = "../../../crates/rpc/ras-jsonrpc-types", version = "0.3.1" }
+ras-rest-core = { path = "../../../crates/rest/ras-rest-core", version = "0.2.2" }
+ras-auth-core = { path = "../../../crates/core/ras-auth-core", version = "0.3.2" }
 # Workspace builds unify the macros' `permissions` feature, which generates
 # permission-manifest code, as in the example API crates.
-ras-permission-manifest = { path = "../../../crates/specs/ras-permission-manifest", version = "0.1.0" }
+ras-permission-manifest = { path = "../../../crates/specs/ras-permission-manifest", version = "0.2.0" }
 # Sign-in and sessions with the aws-lc-rs backend. `default-features = false` drops the
 # RustCrypto backend, and `reqwest-no-provider` brings `ReqwestHttpClient` without ring.
 ras-identity-oidc = { path = "../../../crates/identity/ras-identity-oidc", version = "0.1.0", default-features = false, features = ["aws-lc-rs", "reqwest-no-provider"] }

@@ -1,6 +1,6 @@
 [package]
 name = "ras-rest-macro"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Procedural macro for type-safe REST APIs with auth integration and OpenAPI document generation"
@@ -24,6 +24,7 @@ reqwest-no-provider = ["client", "ras-transport-core/reqwest-no-provider"]
 permissions = []
 
 [dependencies]
+ras-access-codegen = { path = "../../core/ras-access-codegen", version = "0.1.0" }
 ras-api-explorer-assets = { path = "../../specs/ras-api-explorer-assets", version = "0.1.1" }
 ras-spec-components = { path = "../../specs/ras-spec-components", version = "0.1.0" }
 syn = { workspace = true }
@@ -34,8 +35,8 @@ schemars = { workspace = true }
 
 # Server dependencies
 axum = { workspace = true, optional = true }
-ras-auth-core = { path = "../../core/ras-auth-core", version = "0.3.1", optional = true }
-ras-rest-core = { path = "../ras-rest-core", version = "0.2.1", optional = true }
+ras-auth-core = { path = "../../core/ras-auth-core", version = "0.3.2", optional = true }
+ras-rest-core = { path = "../ras-rest-core", version = "0.2.2", optional = true }
 async-trait = { workspace = true, optional = true }
 
 # Client dependencies
@@ -48,7 +49,7 @@ ras-transport-core = { path = "../../core/ras-transport-core", version = "0.2.1"
 tower = { workspace = true }
 rand = { workspace = true }
 ras-identity-session = { path = "../../identity/ras-identity-session", version = "0.5.0" }
-ras-jsonrpc-core = { path = "../../rpc/ras-jsonrpc-core", version = "0.3.0" }
+ras-jsonrpc-core = { path = "../../rpc/ras-jsonrpc-core", version = "0.3.2" }
 futures = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
@@ -56,9 +57,9 @@ async-trait = { workspace = true }
 # Server dependencies for tests
 axum = { workspace = true }
 axum-extra = { workspace = true }
-ras-auth-core = { path = "../../core/ras-auth-core", version = "0.3.1" }
-ras-rest-core = { path = "../ras-rest-core", version = "0.2.1" }
-ras-permission-manifest = { path = "../../specs/ras-permission-manifest", version = "0.1.0" }
+ras-auth-core = { path = "../../core/ras-auth-core", version = "0.3.2" }
+ras-rest-core = { path = "../ras-rest-core", version = "0.2.2" }
+ras-permission-manifest = { path = "../../specs/ras-permission-manifest", version = "0.2.0" }
 ras-spec-conformance = { path = "../../specs/ras-spec-conformance" }
 axum-test = { workspace = true }
 schemars = { workspace = true }

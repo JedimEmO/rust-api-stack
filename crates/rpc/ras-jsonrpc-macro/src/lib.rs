@@ -71,8 +71,12 @@ mod static_hosting;
 ///   authenticated caller.
 ///
 /// The options block `{ ... }` takes `wire: "name"`, `version: label`, `versions: [...]` for
-/// legacy wire methods with a migration type, and `examples: [...]` for call examples in the
-/// OpenRPC document.
+/// legacy wire methods with a migration type, `examples: [...]` for call examples in the OpenRPC
+/// document, and `access` for how access to the resource is decided: `task.read(id)`, with keys
+/// from the fields of the request, `in_handler` or `permission_only`. See the
+/// [resource access guide].
+///
+/// [resource access guide]: https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/resource-access.md
 ///
 /// # Service options
 ///
@@ -89,6 +93,9 @@ mod static_hosting;
 ///   `text/plain` POST skips the CORS preflight, so the check closes that route. Set it to
 ///   `false` for a client that cannot set the header.
 /// * `body_limit: <bytes>` (default 2 MiB): maximum request body size.
+/// * `resources: { task(id: String): [read, write] }`: resources the server asks the service about
+///   before a handler runs. Each one adds an `authorize_<resource>` method to the trait, and every
+///   operation with a caller must then say how access is decided, with `access`.
 /// * `feature_gated: <bool>` (default `false`): wrap the server and client in
 ///   `#[cfg(feature = "server")]` and `#[cfg(feature = "client")]`, resolved against the calling
 ///   crate's own features, and the client's `build()` in `#[cfg(feature = "reqwest")]`.

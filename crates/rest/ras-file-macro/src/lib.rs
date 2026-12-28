@@ -78,6 +78,14 @@ use parser::FileServiceDefinition;
 /// only. A download's options block is optional and only affects the OpenAPI
 /// document; the handler returns `ras_file_core::DownloadResponse`.
 ///
+/// With `resources: { document(id: String): [read, write] }` next to `openapi`, the server asks the
+/// service about a file before a download starts and before an upload is read. Each endpoint with a
+/// caller then takes `access: document.read(id)`, `in_handler` or `permission_only`: in the options
+/// block of a download, and in a `{ access: ... }` block after the response type of an upload. See
+/// the [resource access guide].
+///
+/// [resource access guide]: https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/resource-access.md
+///
 /// For `service_name: DocumentService` the macro emits `DocumentServiceTrait`,
 /// `DocumentServiceBuilder`, `DocumentServiceClient`, and per-endpoint path
 /// structs, part enums and multipart builders. Method names join the path

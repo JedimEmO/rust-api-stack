@@ -1,6 +1,7 @@
 use crate::{AuthRequirement, MethodDefinition, ServiceDefinition};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
+use ras_access_codegen::{Access, manifest_access};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn generate_permissions_code(service_def: &ServiceDefinition) -> TokenStream {
@@ -82,6 +83,7 @@ struct OperationEntry<'a> {
     const_base: String,
     wire_method: String,
     auth: &'a AuthRequirement,
+    access: Option<&'a Access>,
     version: Option<String>,
     canonical_operation_id: Option<String>,
     is_protected: bool,
@@ -93,6 +95,7 @@ impl OperationEntry<'_> {
         let operation_name = &self.operation_name;
         let wire_method = &self.wire_method;
         let auth = auth_tokens(self.auth);
+        let access = manifest_access(self.access);
         let version = option_string_tokens(self.version.as_deref());
         let canonical_operation_id = option_string_tokens(self.canonical_operation_id.as_deref());
 
@@ -105,6 +108,7 @@ impl OperationEntry<'_> {
                     method: #wire_method.to_string(),
                 },
                 auth: #auth,
+                access: #access,
                 version: #version,
                 canonical_operation_id: #canonical_operation_id,
             }
@@ -132,6 +136,7 @@ fn operation_entries(service_def: &ServiceDefinition) -> Vec<OperationEntry<'_>>
             const_base: method.name.to_string(),
             wire_method: canonical_wire,
             auth: &method.auth,
+            access: method.access.as_ref(),
             version: method.version.clone(),
             canonical_operation_id: None,
             is_protected,
@@ -144,6 +149,7 @@ fn operation_entries(service_def: &ServiceDefinition) -> Vec<OperationEntry<'_>>
                 const_base: format!("{}_{}", method.name, version.version),
                 wire_method: version.wire_name.clone(),
                 auth: &method.auth,
+                access: method.access.as_ref(),
                 version: Some(version.version.clone()),
                 canonical_operation_id: Some(canonical_operation_id.clone()),
                 is_protected,

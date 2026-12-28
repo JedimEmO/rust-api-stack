@@ -154,11 +154,11 @@ pub(super) fn handler_state_type() -> TokenStream {
     }
 }
 
-/// Wraps request decoding and the handler calls in the usage and duration trackers.
+/// Wraps the access check, request decoding and the handler calls in the usage and duration trackers.
 ///
 /// Authentication and the permission check run before this code and may return
 /// early; such a rejection reaches neither tracker. `body` runs inside an async
-/// block, so each early `return` there (a bad path, an invalid multipart part,
+/// block, so each early `return` there (a bad path, a denied access check, an invalid multipart part,
 /// a handler error) still produces a response that the duration tracker records.
 /// The request counts as a success unless the response status is 4xx or 5xx.
 ///

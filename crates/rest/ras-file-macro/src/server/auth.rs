@@ -1,6 +1,7 @@
-use crate::parser::AuthRequirement;
+use crate::parser::{AuthRequirement, Endpoint, FileServiceDefinition};
 use proc_macro2::TokenStream;
 use quote::quote;
+use ras_access_codegen::{CallerExpr, Enforcement};
 
 pub(super) fn generate_auth_check(auth: &AuthRequirement) -> TokenStream {
     match auth {
@@ -62,4 +63,33 @@ pub(super) fn generate_permission_check(auth: &AuthRequirement) -> TokenStream {
             }
         }
     }
+}
+
+/// The access check of the endpoint and the handler argument for the resource, both empty
+/// without one. Runs on the decoded `path_value`, before anything of the body is used.
+pub(super) fn generate_access_check(
+    definition: &FileServiceDefinition,
+    endpoint: &Endpoint,
+    method: &str,
+) -> (TokenStream, TokenStream) {
+    let caller = match &endpoint.auth {
+        AuthRequirement::WithPermissions(_) => CallerExpr::User(quote! {
+            user.as_ref().expect("authenticated user exists after auth check")
+        }),
+        AuthRequirement::OptionalAuth | AuthRequirement::Unauthorized => {
+            CallerExpr::Caller(quote! { &::ras_auth_core::Caller::from(user.clone()) })
+        }
+    };
+    definition.access.enforce(
+        endpoint.access.as_ref(),
+        Enforcement {
+            runtime: &quote! { ::ras_auth_core },
+            service: quote! { state.0.0 },
+            operation: &format!("{method} {}", endpoint.path.value()),
+            caller,
+            parameter: &|name| quote! { path_value.#name },
+            request: None,
+            deny: &|error| quote! { return __ras_file_error_response(#error.into()); },
+        },
+    )
 }

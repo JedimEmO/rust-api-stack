@@ -1,6 +1,7 @@
 use crate::{AuthRequirement, ExampleOutcome, MethodExample, ServiceDefinition};
 use proc_macro2::{Ident, TokenStream};
 use quote::{quote, quote_spanned};
+use ras_access_codegen::spec_access;
 use syn::spanned::Spanned;
 
 pub(super) fn generate_method_infos(
@@ -33,6 +34,7 @@ pub(super) fn generate_method_infos(
             };
             let permission_groups = permission_groups_for_spec(&method.auth);
             let permission_groups_tokens = permission_groups_tokens(&permission_groups);
+            let access = spec_access(method.access.as_ref());
 
             let request_type = &method.request_type;
             let response_type = &method.response_type;
@@ -68,6 +70,7 @@ pub(super) fn generate_method_infos(
                     auth_optional: #auth_optional,
                     permissions: vec![#(#permissions.to_string()),*],
                     permission_groups: #permission_groups_tokens,
+                    access: #access,
                     request_type_name: stringify!(#request_type).to_string(),
                     response_type_name: stringify!(#response_type).to_string(),
                     params_schema: #params_schema,
@@ -93,6 +96,7 @@ pub(super) fn generate_method_infos(
                 let permission_groups_tokens = permission_groups_tokens.clone();
                 let summary = summary.clone();
                 let description = description.clone();
+                let access = access.clone();
 
                 quote! {
                     #method_info_struct_name {
@@ -103,6 +107,7 @@ pub(super) fn generate_method_infos(
                         auth_optional: #auth_optional,
                         permissions: vec![#(#permissions.to_string()),*],
                         permission_groups: #permission_groups_tokens,
+                        access: #access,
                         request_type_name: stringify!(#request_type).to_string(),
                         response_type_name: stringify!(#response_type).to_string(),
                         params_schema: #params_schema,
@@ -167,11 +172,24 @@ pub(super) fn generate_methods(service: &str, components_mod: &Ident) -> TokenSt
                     extensions.insert("x-ras-params-schema".to_string(), schema.clone());
                 }
 
-                let errors = #components_mod::method_errors(
+                let mut errors = #components_mod::method_errors(
                     method.params_schema.is_some(),
                     method.auth_required,
                     &method.examples,
                 );
+                if let Some((resource, action)) = method.access {
+                    extensions.insert(
+                        "x-resource-access".to_string(),
+                        json!({ "resource": resource, "action": action }),
+                    );
+                    if !method.auth_required {
+                        errors.push(json!({ "$ref": "#/components/errors/InsufficientPermissions" }));
+                    }
+                    errors.push(json!({
+                        "code": ras_jsonrpc_types::error_codes::RESOURCE_NOT_FOUND,
+                        "message": "Resource not found"
+                    }));
+                }
                 let method_name = method.name.clone();
                 let (pairings, error_examples) =
                     #components_mod::example_objects(shape.as_ref(), method.examples).map_err(

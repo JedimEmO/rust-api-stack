@@ -1,6 +1,7 @@
 //! JSON-RPC service syntax and diagnostics.
 
 use crate::ast::*;
+use ras_access_codegen::{AccessRules, Inputs, Operation};
 use syn::{Ident, LitStr, Token, Type, parse::Parse};
 
 const DOC_COMMENT_EXPECTED: &str = "Expected doc comment in the form `/// ...`";
@@ -60,6 +61,7 @@ impl Parse for ServiceDefinition {
         let mut body_limit = None;
         let mut docs_require_auth = false;
         let mut explorer_span = None;
+        let mut resources = None;
 
         while content.peek(Ident) {
             let field_name = content.fork().parse::<Ident>()?;
@@ -113,6 +115,8 @@ impl Parse for ServiceDefinition {
             } else if field_name == "docs_require_auth" {
                 let enabled = content.parse::<syn::LitBool>()?;
                 docs_require_auth = enabled.value();
+            } else if field_name == "resources" {
+                set_once(&mut resources, &field_name, content.parse()?)?;
             } else {
                 return Err(syn::Error::new(
                     field_name.span(),
@@ -152,6 +156,17 @@ impl Parse for ServiceDefinition {
             }
         }
 
+        let access = AccessRules::new(
+            &service_name,
+            resources,
+            methods.iter().map(|method| Operation {
+                name: &method.name,
+                caller: method.auth.caller_kind(),
+                inputs: Inputs::Request,
+                access: method.access.as_ref(),
+            }),
+        )?;
+
         Ok(ServiceDefinition {
             service_name,
             openrpc,
@@ -160,6 +175,7 @@ impl Parse for ServiceDefinition {
             require_json_content_type,
             body_limit,
             docs_require_auth,
+            access,
             methods,
         })
     }
@@ -252,6 +268,7 @@ impl Parse for MethodDefinition {
         let mut version = None;
         let mut wire_name = None;
         let mut versions = Vec::new();
+        let mut access = None;
         let mut examples = Vec::new();
 
         if input.peek(syn::token::Brace) {
@@ -281,13 +298,16 @@ impl Parse for MethodDefinition {
                             }
                         }
                     }
+                    "access" => {
+                        set_once(&mut access, &field_name, content.parse()?)?;
+                    }
                     "examples" => {
                         examples = parse_examples(&content, &request_type)?;
                     }
                     _ => {
                         return Err(syn::Error::new(
                             field_name.span(),
-                            "Expected version, wire, versions, or examples",
+                            "Expected version, wire, versions, access, or examples",
                         ));
                     }
                 }
@@ -307,6 +327,7 @@ impl Parse for MethodDefinition {
             version,
             wire_name,
             versions,
+            access,
             examples,
         })
     }
@@ -686,6 +707,40 @@ mod explorer_diagnostics {
             "explorer: false,",
         ] {
             parse(options).unwrap_or_else(|error| panic!("{options}: {error}"));
+        }
+    }
+
+    #[test]
+    fn access_is_refused_where_it_would_not_be_enforced() {
+        const RESOURCES: &str = "resources: { task(id: u32): [read] },";
+        const GET: &str = r#"WITH_PERMISSIONS(["user"]) get(u32) -> Item"#;
+        let parse = |fields: &str, options: &str| {
+            syn::parse_str::<ServiceDefinition>(&format!(
+                r#"{{ service_name: S,  {fields} methods: [ {GET} {options} ] }}"#
+            ))
+        };
+        let checked = "{ access: task.read(id: self) }";
+        parse(RESOURCES, checked).expect("checked");
+        parse("", "").expect("a service without resources is unchanged");
+
+        let twice = format!("{RESOURCES} {RESOURCES}");
+        let cases = [
+            (RESOURCES, "", "does not say how access"),
+            ("", checked, "needs a `resources"),
+            (&*twice, checked, "`resources` is given more than once"),
+            (
+                RESOURCES,
+                "{ access: in_handler, access: permission_only }",
+                "`access` is given more than once",
+            ),
+            (RESOURCES, "{ acess: in_handler }", "access, or examples"),
+        ];
+        for (fields, options, expected) in cases {
+            let error = parse(fields, options).expect_err(expected).to_string();
+            assert!(
+                error.contains(expected),
+                "{fields} {options}\n  gave: {error}"
+            );
         }
     }
 }

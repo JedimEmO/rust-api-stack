@@ -29,6 +29,7 @@
 
 use proc_macro::TokenStream;
 use quote::{format_ident, quote};
+use ras_access_codegen::{Access, AccessRules, CallerKind, Inputs, Operation};
 use syn::{Ident, LitStr, Token, Type, parse::Parse, parse_macro_input};
 
 mod client;
@@ -69,6 +70,14 @@ mod tests;
 /// `UNAUTHORIZED` is accepted there and means the same as no keyword; `OPTIONAL_AUTH` and
 /// `WITH_PERMISSIONS` are compile errors.
 ///
+/// An optional `resources: { room(id: String): [read, write] }` field before `client_to_server`
+/// declares what the server asks the service about before a handler runs. Each `client_to_server`
+/// method with a caller then takes `{ access: ... }` after its response type: `room.read(id)`, with
+/// keys from the fields of the request, `in_handler` or `permission_only`. See the
+/// [resource access guide].
+///
+/// [resource access guide]: https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/resource-access.md
+///
 /// Payload types must implement `Serialize` and `Deserialize`. The generated client also needs
 /// `Debug` on request and response types, and `Debug + Clone` on notification types.
 ///
@@ -87,6 +96,8 @@ pub fn jsonrpc_bidirectional_service(input: TokenStream) -> TokenStream {
 struct BidirectionalServiceDefinition {
     service_name: Ident,
     feature_gated: bool,
+    /// The declared resources, checked against the `access` option of every method.
+    access: AccessRules,
     client_to_server: Vec<MethodDefinition>,
     server_to_client: Vec<NotificationDefinition>,
     server_to_client_calls: Vec<MethodDefinition>,
@@ -98,6 +109,8 @@ struct MethodDefinition {
     name: Ident,
     request_type: Type,
     response_type: Type,
+    /// How access to the resource is decided.
+    access: Option<Access>,
 }
 
 #[derive(Debug)]
@@ -116,6 +129,16 @@ enum AuthRequirement {
     WithPermissions(Vec<Vec<String>>), // Vec of permission groups - OR between groups, AND within groups
 }
 
+impl AuthRequirement {
+    fn caller_kind(&self) -> CallerKind {
+        match self {
+            Self::Unauthorized => CallerKind::Unidentified,
+            Self::OptionalAuth => CallerKind::Optional,
+            Self::WithPermissions(_) => CallerKind::Authenticated,
+        }
+    }
+}
+
 impl Parse for BidirectionalServiceDefinition {
     fn parse(input: syn::parse::ParseStream) -> syn::Result<Self> {
         // Parse the opening brace
@@ -128,17 +151,21 @@ impl Parse for BidirectionalServiceDefinition {
         let service_name = content.parse::<Ident>()?;
         let _ = content.parse::<Token![,]>()?;
 
-        // Optional: feature_gated: <bool>,
-        let mut feature_gated = false;
-        if content
-            .fork()
-            .parse::<Ident>()
-            .map(|ident| ident == "feature_gated")
-            .unwrap_or(false)
-        {
-            let _ = content.parse::<Ident>()?; // "feature_gated"
+        // Optional, in either order: feature_gated: <bool>, and resources: { ... },
+        let mut feature_gated = None;
+        let mut resources = None;
+        while let Ok(field) = content.fork().parse::<Ident>() {
+            if field != "feature_gated" && field != "resources" {
+                break;
+            }
+            let _ = content.parse::<Ident>()?;
             let _ = content.parse::<Token![:]>()?;
-            feature_gated = content.parse::<syn::LitBool>()?.value();
+            if field == "resources" {
+                set_once(&mut resources, &field, content.parse()?)?;
+            } else {
+                let enabled = content.parse::<syn::LitBool>()?.value();
+                set_once(&mut feature_gated, &field, enabled)?;
+            }
             let _ = content.parse::<Token![,]>()?;
         }
 
@@ -200,14 +227,61 @@ impl Parse for BidirectionalServiceDefinition {
             }
         }
 
+        let access = AccessRules::new(
+            &service_name,
+            resources,
+            client_to_server
+                .iter()
+                .chain(&server_to_client_calls)
+                .map(|method| Operation {
+                    name: &method.name,
+                    caller: method.auth.caller_kind(),
+                    inputs: Inputs::Request,
+                    access: method.access.as_ref(),
+                }),
+        )?;
+
         Ok(BidirectionalServiceDefinition {
             service_name,
-            feature_gated,
+            feature_gated: feature_gated.unwrap_or(false),
+            access,
             client_to_server,
             server_to_client,
             server_to_client_calls,
         })
     }
+}
+
+fn set_once<T>(slot: &mut Option<T>, field: &Ident, value: T) -> syn::Result<()> {
+    if slot.is_some() {
+        return Err(syn::Error::new(
+            field.span(),
+            format!("`{field}` is given more than once"),
+        ));
+    }
+    *slot = Some(value);
+    Ok(())
+}
+
+/// Parses the optional `{ access: ... }` block after a response type.
+fn parse_method_options(input: syn::parse::ParseStream) -> syn::Result<Option<Access>> {
+    let mut access = None;
+    if input.peek(syn::token::Brace) {
+        let content;
+        syn::braced!(content in input);
+        while !content.is_empty() {
+            let field = content.parse::<Ident>()?;
+            if field != "access" {
+                return Err(syn::Error::new(field.span(), "Expected access"));
+            }
+            let _ = content.parse::<Token![:]>()?;
+            set_once(&mut access, &field, content.parse()?)?;
+            if !content.is_empty() {
+                let _ = content.parse::<Token![,]>()?;
+            }
+        }
+    }
+    Ok(access)
 }
 
 fn parse_server_to_client_call(input: syn::parse::ParseStream) -> syn::Result<MethodDefinition> {
@@ -252,12 +326,14 @@ fn parse_server_to_client_call(input: syn::parse::ParseStream) -> syn::Result<Me
 
     let _ = input.parse::<Token![->]>()?;
     let response_type = input.parse::<Type>()?;
+    let access = parse_method_options(input)?;
 
     Ok(MethodDefinition {
         auth: AuthRequirement::Unauthorized,
         name,
         request_type,
         response_type,
+        access,
     })
 }
 
@@ -349,12 +425,14 @@ impl Parse for MethodDefinition {
         // Parse -> ResponseType
         let _ = input.parse::<Token![->]>()?;
         let response_type = input.parse::<Type>()?;
+        let access = parse_method_options(input)?;
 
         Ok(MethodDefinition {
             auth,
             name,
             request_type,
             response_type,
+            access,
         })
     }
 }

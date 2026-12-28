@@ -167,7 +167,7 @@ pub(super) fn generate_http_methods(service_def: &ServiceDefinition) -> proc_mac
     let method_dispatch = service_def
         .methods
         .iter()
-        .flat_map(generate_jsonrpc_method_dispatches);
+        .flat_map(|method| generate_jsonrpc_method_dispatches(service_def, method));
 
     quote! {
             /// Build the axum router for the JSON-RPC service

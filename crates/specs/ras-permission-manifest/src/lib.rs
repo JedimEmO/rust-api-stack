@@ -41,7 +41,7 @@ use std::path::Path;
 /// Tooling should compare it before reading the rest of a manifest: a reader
 /// built for an older version can fail on a variant it does not know, such as
 /// [`AuthRequirementInfo::Optional`].
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// A combined permission manifest for one or more services.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +96,23 @@ impl PermissionManifest {
             }
         }
         permissions
+    }
+
+    /// Returns the operations a caller can reach without a resource check by the generated
+    /// server, each with its service.
+    ///
+    /// These rely on their handler, or on the permission alone, so a test can compare them
+    /// with a reviewed list. Public operations are left out: they have no caller to check.
+    pub fn unchecked_operations(
+        &self,
+    ) -> impl Iterator<Item = (&ServicePermissions, &OperationPermissions)> {
+        self.services.iter().flat_map(|service| {
+            let unchecked = service.operations.iter().filter(|operation| {
+                operation.auth != AuthRequirementInfo::Public
+                    && !matches!(operation.access, AccessInfo::Checked { .. })
+            });
+            unchecked.map(move |operation| (service, operation))
+        })
     }
 }
 
@@ -220,6 +237,10 @@ pub struct OperationPermissions {
     pub wire: WireTarget,
     /// What a caller needs to be allowed to call it.
     pub auth: AuthRequirementInfo,
+    /// How access to the resource behind the operation is decided.
+    /// [`AccessInfo::Undeclared`] in a manifest from before schema version 3.
+    #[serde(default)]
+    pub access: AccessInfo,
     /// The API version the operation belongs to, for versioned services.
     pub version: Option<String>,
     /// The `operation_id` of the unversioned operation this one is a version
@@ -279,6 +300,28 @@ impl AuthRequirementInfo {
             Self::Permissions { any_of }
         }
     }
+}
+
+/// How access to the resource behind an operation is decided, after the
+/// permission check.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum AccessInfo {
+    /// The service definition does not say.
+    #[default]
+    Undeclared,
+    /// `access: in_handler`; the handler decides.
+    InHandler,
+    /// `access: permission_only`; the permission is enough for every resource.
+    PermissionOnly,
+    /// The generated server asks the service before the handler runs.
+    Checked {
+        /// The resource, as named in the service definition.
+        resource: String,
+        /// What the caller asks to do with it.
+        action: String,
+    },
 }
 
 /// One AND group inside a permission requirement.
@@ -595,6 +638,50 @@ mod tests {
         assert!(permissions.contains("items:write"));
     }
 
+    #[test]
+    fn unchecked_operations_are_the_ones_without_a_server_check() {
+        let with = |id: &str, auth, access| OperationPermissions {
+            auth,
+            access,
+            ..operation(id)
+        };
+        let checked = || AccessInfo::Checked {
+            resource: "task".to_string(),
+            action: "read".to_string(),
+        };
+        use AuthRequirementInfo::{Authenticated, Optional, Public};
+        let manifest = PermissionManifest::from_services([ServicePermissions {
+            service_name: "A".to_string(),
+            transport: TransportKind::Rest,
+            operations: vec![
+                with("checked", Authenticated, checked()),
+                with("checked_optional", Optional, checked()),
+                with("handler", Authenticated, AccessInfo::InHandler),
+                with("optional", Optional, AccessInfo::Undeclared),
+                with("permission", Authenticated, AccessInfo::PermissionOnly),
+                with("public", Public, AccessInfo::Undeclared),
+                with("undeclared", Authenticated, AccessInfo::Undeclared),
+            ],
+        }]);
+        let unchecked: Vec<_> = manifest
+            .unchecked_operations()
+            .map(|(service, operation)| (&*service.service_name, &*operation.operation_id))
+            .collect();
+        assert_eq!(
+            unchecked,
+            ["handler", "optional", "permission", "undeclared"].map(|id| ("A", id))
+        );
+    }
+
+    #[test]
+    fn an_operation_from_an_older_manifest_reads_as_undeclared() {
+        let mut json = serde_json::to_value(operation("a")).unwrap();
+        assert_eq!(json["access"], serde_json::json!({ "type": "undeclared" }));
+        json.as_object_mut().unwrap().remove("access");
+        let read: OperationPermissions = serde_json::from_value(json).unwrap();
+        assert_eq!(read.access, AccessInfo::Undeclared);
+    }
+
     fn operation(operation_id: &str) -> OperationPermissions {
         OperationPermissions {
             operation_id: operation_id.to_string(),
@@ -604,6 +691,7 @@ mod tests {
                 method: operation_id.to_string(),
             },
             auth: AuthRequirementInfo::Public,
+            access: AccessInfo::Undeclared,
             version: None,
             canonical_operation_id: None,
         }

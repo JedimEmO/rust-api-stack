@@ -1,6 +1,7 @@
 use crate::parser::{AuthRequirement, FileServiceDefinition, Operation};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
+use ras_access_codegen::{Access, manifest_access};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn generate_permissions_code(definition: &FileServiceDefinition) -> TokenStream {
@@ -84,6 +85,7 @@ struct OperationEntry<'a> {
     path: String,
     kind: TokenStream,
     auth: &'a AuthRequirement,
+    access: Option<&'a Access>,
     is_protected: bool,
 }
 
@@ -95,6 +97,7 @@ impl OperationEntry<'_> {
         let path = &self.path;
         let kind = &self.kind;
         let auth = auth_tokens(self.auth);
+        let access = manifest_access(self.access);
 
         quote! {
             ras_permission_manifest::OperationPermissions {
@@ -106,6 +109,7 @@ impl OperationEntry<'_> {
                     path: #path.to_string(),
                 },
                 auth: #auth,
+                access: #access,
                 version: None,
                 canonical_operation_id: None,
             }
@@ -141,6 +145,7 @@ fn operation_entries(definition: &FileServiceDefinition) -> Vec<OperationEntry<'
                 path: join_paths(&definition.base_path.value(), &endpoint.path.value()),
                 kind,
                 auth: &endpoint.auth,
+                access: endpoint.access.as_ref(),
                 is_protected,
             }
         })
