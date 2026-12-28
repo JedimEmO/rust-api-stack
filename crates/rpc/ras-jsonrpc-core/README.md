@@ -78,7 +78,9 @@ let auth_provider = StaticTokenAuthProvider { users_by_token };
 `check_permissions` has a default implementation:
 the user passes when they hold every permission in the list.
 `WITH_PERMISSIONS(["a"] | ["b"])` checks each group in turn.
-Override `check_permissions` when permissions depend on a tenant, a role or an external policy.
+Override `check_permissions` when permissions depend on a role or an external policy.
+It does not see the request, so rules about a single resource, such as its owner or tenant, go in an
+[`authorize_<resource>`](https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/resource-access.md) method.
 
 For JWT sessions, `JwtAuthProvider` from `ras-identity-session` implements this trait;
 see the [identity and sessions chapter](../../../documentation/src/identity-and-sessions.md).

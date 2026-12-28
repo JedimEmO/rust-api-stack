@@ -31,7 +31,7 @@ use bytes::Bytes;
 use futures_core::Stream;
 use futures_util::StreamExt;
 use http::{HeaderMap, HeaderValue, StatusCode, header};
-use ras_auth_core::AuthenticatedUser;
+use ras_auth_core::{AccessError, AuthenticatedUser};
 use thiserror::Error;
 
 pub use bytes;
@@ -100,6 +100,22 @@ pub enum FileError {
     /// An unspecified server-side failure. `500`.
     #[error("Internal server error")]
     Internal,
+}
+
+/// The answer to a denied access check: [`FileError::NotFound`],
+/// [`FileError::Forbidden`], or [`FileError::Internal`] for a check that could
+/// not be made and for any outcome this crate does not know.
+///
+/// The cause of an internal error is dropped here. The generated server logs it
+/// first; a handler that converts one itself logs it too.
+impl From<AccessError> for FileError {
+    fn from(error: AccessError) -> Self {
+        match error {
+            AccessError::NotFound => Self::NotFound,
+            AccessError::Forbidden => Self::Forbidden,
+            _ => Self::Internal,
+        }
+    }
 }
 
 impl FileError {
@@ -844,5 +860,15 @@ mod tests {
             disposition("a\r\nSet-Cookie: x.txt"),
             "attachment; filename=\"aSet-Cookie: x.txt\"; filename*=UTF-8''aSet-Cookie%3A%20x.txt"
         );
+    }
+
+    #[test]
+    fn access_errors_map_to_statuses_and_hide_the_cause() {
+        let status = |error: AccessError| FileError::from(error).status().as_u16();
+        assert_eq!(status(AccessError::NotFound), 404);
+        assert_eq!(status(AccessError::Forbidden), 403);
+        let failed = FileError::from(AccessError::internal("password=hunter2"));
+        assert_eq!(failed.status().as_u16(), 500);
+        assert!(!failed.client_message().contains("hunter2"));
     }
 }

@@ -1,14 +1,16 @@
 //! Runtime support for the JSON-RPC servers that `jsonrpc_service!` from
 //! `ras-jsonrpc-macro` generates.
 //!
-//! The crate has no code of its own. It re-exports the auth, version
-//! migration and logging items the generated server refers to, so an API crate
-//! declares one dependency for them. The generated code names
+//! It re-exports the auth, version migration and logging items the generated
+//! server refers to, so an API crate declares one dependency for them. Its own
+//! code is [`handler_error_to_rpc`] and [`access_error_to_rpc`], which decide
+//! what the errors of a service become on the wire. The generated code names
 //! `ras-jsonrpc-types` directly as well, so an API crate depends on both.
 //!
 //! - `ras-auth-core`: [`AuthProvider`], [`AuthenticatedUser`], [`Caller`],
 //!   [`AuthError`], [`AuthCookieConfig`], [`CsrfConfig`],
-//!   [`AuthTransportConfig`] and the credential and CSRF helpers.
+//!   [`AuthTransportConfig`], [`AccessError`], [`AccessResult`] and the
+//!   credential and CSRF helpers.
 //! - `ras-jsonrpc-types`: [`JsonRpcRequest`], [`JsonRpcResponse`],
 //!   [`JsonRpcError`], [`error_codes`], [`PublicRpcError`] and
 //!   [`SpecGenerationError`].
@@ -21,6 +23,10 @@
 //!
 //! See the [README](https://github.com/JedimEmO/rust-api-stack/blob/master/crates/rpc/ras-jsonrpc-core/README.md)
 //! and the [`jsonrpc_service!` guide](https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/macros/jsonrpc-service.md).
+
+mod errors;
+
+pub use errors::{access_error_to_rpc, handler_error_to_rpc};
 
 // Re-export authentication types from ras-auth-core
 pub use ras_auth_core::*;

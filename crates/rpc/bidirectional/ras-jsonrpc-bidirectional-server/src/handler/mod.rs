@@ -757,6 +757,7 @@ fn jsonrpc_error_from_server_error(error: &ServerError) -> JsonRpcError {
     let code = match error {
         ServerError::AuthenticationFailed(_) => error_codes::AUTHENTICATION_REQUIRED,
         ServerError::PermissionDenied(_) => error_codes::INSUFFICIENT_PERMISSIONS,
+        ServerError::ResourceNotFound => error_codes::RESOURCE_NOT_FOUND,
         ServerError::InvalidRequest(_) => error_codes::INVALID_REQUEST,
         ServerError::InvalidParams(_) => error_codes::INVALID_PARAMS,
         ServerError::HandlerNotFound(_) => error_codes::METHOD_NOT_FOUND,

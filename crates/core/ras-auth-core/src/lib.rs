@@ -16,6 +16,8 @@
 //!   [`AuthProvider::authenticate_request`].
 //! - [`check_permission_groups`] implements the OR-of-AND permission groups of
 //!   `WITH_PERMISSIONS([...] | [...])`.
+//! - [`AccessError`] is how a service denies access to one resource, after the permission
+//!   check has passed. [`AccessResult`] is what its `authorize_<resource>` methods return.
 //! - [`AuthTransportConfig`], [`AuthCookieConfig`] and [`CsrfConfig`] decide whether the
 //!   token arrives as a bearer header or a cookie. Cookie auth always carries a CSRF check;
 //!   the default is a double-submit cookie compared in constant time.
@@ -26,6 +28,7 @@
 //! [identity and sessions guide](https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/identity-and-sessions.md)
 //! shows how the pieces fit together.
 
+mod access;
 mod authorize;
 mod transport;
 
@@ -36,6 +39,7 @@ use std::pin::Pin;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub use access::*;
 pub use authorize::*;
 pub use transport::*;
 

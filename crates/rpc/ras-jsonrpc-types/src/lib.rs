@@ -9,7 +9,7 @@
 //!   ([`JsonRpcRequest::is_notification`]).
 //! - [`JsonRpcResponse`] always serializes `id`, as `null` when it is unknown.
 //! - [`JsonRpcError`] has a constructor per code in [`error_codes`], including
-//!   this project's authentication and CSRF codes `-32001` to `-32004`.
+//!   this project's authentication, CSRF and access codes `-32001` to `-32005`.
 //! - [`PublicRpcError`] is the one handler error the generated servers send to
 //!   the client as written; [`HandlerErrorOutcome`] decides what every other
 //!   handler error becomes.
@@ -137,6 +137,9 @@ pub mod error_codes {
 
     /// CSRF validation failed.
     pub const CSRF_VALIDATION_FAILED: i32 = -32004;
+
+    /// The resource does not exist, or the caller may not know that it does.
+    pub const RESOURCE_NOT_FOUND: i32 = -32005;
 }
 
 impl JsonRpcRequest {
@@ -273,6 +276,18 @@ impl JsonRpcError {
         Self::new(
             error_codes::CSRF_VALIDATION_FAILED,
             "CSRF validation failed".to_string(),
+            None,
+        )
+    }
+
+    /// Creates a resource not found error.
+    ///
+    /// The same error answers for a missing resource and for one that is
+    /// hidden from the caller, so it does not say which of the two it is.
+    pub fn resource_not_found() -> Self {
+        Self::new(
+            error_codes::RESOURCE_NOT_FOUND,
+            "Resource not found".to_string(),
             None,
         )
     }

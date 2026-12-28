@@ -52,7 +52,11 @@ impl AuthProvider for MyAuthProvider {
 
 The trait also has a default `check_permissions` method.
 It passes when the user holds every permission in the list it is given.
-Override it when permissions depend on a tenant, a role hierarchy or an external policy service.
+Override it when permissions depend on a role hierarchy or an external policy service.
+It never sees which resource a request is about.
+Rules such as "only the owner" or "only within the tenant" belong in an
+[`authorize_<resource>`](https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/resource-access.md) method,
+which answers with this crate's `AccessError`.
 
 ### Reading request extensions
 

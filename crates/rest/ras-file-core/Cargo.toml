@@ -1,6 +1,6 @@
 [package]
 name = "ras-file-core"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 rust-version = "1.95"
 description = "Core runtime types for Rust API Stack file upload and download services"
@@ -17,6 +17,6 @@ futures-core = { workspace = true }
 futures-util = { workspace = true }
 http = { workspace = true }
 httpdate = "1.0"
-ras-auth-core = { path = "../../core/ras-auth-core", version = "0.3.0" }
+ras-auth-core = { path = "../../core/ras-auth-core", version = "0.3.2" }
 thiserror = { workspace = true }
 tracing = { workspace = true }

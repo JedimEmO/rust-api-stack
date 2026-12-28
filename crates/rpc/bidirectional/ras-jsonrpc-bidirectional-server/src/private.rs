@@ -5,6 +5,7 @@
 //! any release.
 
 use crate::{ServerError, ServerResult};
+use ras_auth_core::AccessError;
 use ras_jsonrpc_bidirectional_types::{
     BidirectionalError, BidirectionalMessage, ConnectionId, ConnectionManager, ServerNotification,
 };
@@ -39,15 +40,23 @@ pub fn handler_response<R: Serialize>(
                 serde_json::to_value(value).map_err(|e| ServerError::Internal(e.to_string()))?;
             Ok(Some(JsonRpcResponse::success(value, id)))
         }
-        Err(error) => Err(
-            match HandlerErrorOutcome::from_handler_error(error.as_ref()) {
-                HandlerErrorOutcome::Public(error) => ServerError::Rpc(error),
-                HandlerErrorOutcome::ReservedCode(code) => ServerError::Internal(format!(
-                    "handler returned a PublicRpcError with reserved code {code}"
-                )),
-                _ => ServerError::Internal(error.to_string()),
-            },
-        ),
+        Err(error) => Err(handler_error(error)),
+    }
+}
+
+/// An [`AccessError`], as from a handler that calls an `authorize_<resource>` method with `?`,
+/// answers like the check before the handler does.
+fn handler_error(error: Box<dyn std::error::Error + Send + Sync>) -> ServerError {
+    let error = match error.downcast::<AccessError>() {
+        Ok(denied) => return (*denied).into(),
+        Err(error) => error,
+    };
+    match HandlerErrorOutcome::from_handler_error(error.as_ref()) {
+        HandlerErrorOutcome::Public(error) => ServerError::Rpc(error),
+        HandlerErrorOutcome::ReservedCode(code) => ServerError::Internal(format!(
+            "handler returned a PublicRpcError with reserved code {code}"
+        )),
+        _ => ServerError::Internal(error.to_string()),
     }
 }
 
