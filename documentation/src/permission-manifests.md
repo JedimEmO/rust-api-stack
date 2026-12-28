@@ -20,16 +20,16 @@ so add that crate next to the macro:
 
 ```toml
 [dependencies]
-ras-rest-macro = { version = "0.4.0", default-features = false, features = ["permissions"] }
-ras-permission-manifest = "0.1.0"
+ras-rest-macro = { version = "0.5.0", default-features = false, features = ["permissions"] }
+ras-permission-manifest = "0.2.0"
 ```
 
 The other service macros have the same feature:
 
 ```toml
-ras-jsonrpc-macro = { version = "0.4.0", default-features = false, features = ["permissions"] }
-ras-file-macro = { version = "0.3.0", default-features = false, features = ["permissions"] }
-ras-jsonrpc-bidirectional-macro = { version = "0.4.0", default-features = false, features = ["permissions"] }
+ras-jsonrpc-macro = { version = "0.5.0", default-features = false, features = ["permissions"] }
+ras-file-macro = { version = "0.4.0", default-features = false, features = ["permissions"] }
+ras-jsonrpc-bidirectional-macro = { version = "0.5.0", default-features = false, features = ["permissions"] }
 ```
 
 The feature belongs to the macro crate.
@@ -109,7 +109,7 @@ The build script needs the API crate and `ras-permission-manifest` as build depe
 ```toml
 [build-dependencies]
 workspace-api = { path = "../workspace-api" }
-ras-permission-manifest = "0.1.0"
+ras-permission-manifest = "0.2.0"
 ```
 
 The manifest functions need no API crate feature.
@@ -130,15 +130,44 @@ An entry looks like this:
   "kind": "rest_endpoint",
   "wire": { "kind": "rest", "method": "POST", "path": "/api/v1/users" },
   "auth": { "type": "permissions", "any_of": [{ "all_of": ["admin"] }] },
+  "access": { "type": "permission_only" },
   "version": null,
   "canonical_operation_id": null
 }
 ```
 
 `auth` is one of `public`, `optional` (`OPTIONAL_AUTH`), `authenticated`, or `permissions`.
+`access` says how [access to the resource](resource-access.md) is decided:
+`checked`, with the `resource` and the `action`, `in_handler`, `permission_only`,
+or `undeclared` when the definition does not say.
 A versioned operation appears once per callable wire method or path;
 its old versions carry the `version` and point at the current operation through `canonical_operation_id`.
 The top-level `schema_version` field lets tooling check that it understands the format.
+
+## Operations without a resource check
+
+`unchecked_operations` returns the operations that need a caller, or accept one,
+and where the generated server does not ask about the resource.
+Some of them are right as they are.
+A test that holds the list makes the next one a decision:
+
+```rust,ignore
+#[test]
+fn only_reviewed_operations_have_no_resource_check() {
+    let manifest = PermissionManifest::from_services([
+        workspace_api::generate_userservice_permission_manifest(),
+    ]);
+    let unchecked: Vec<_> = manifest
+        .unchecked_operations()
+        .map(|(_, operation)| operation.operation_name.as_str())
+        .collect();
+
+    assert_eq!(unchecked, ["delete_users_by_id", "post_users", "put_users_by_id"]);
+}
+```
+
+The list includes the operations of services that declare no `resources`,
+so it also shows how much of an existing API relies on its handlers.
 
 ## Issuing tokens with the constants
 

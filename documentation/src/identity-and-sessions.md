@@ -96,8 +96,10 @@ Permissions are plain strings stored on `AuthenticatedUser`.
 A `WITH_PERMISSIONS` requirement is a list of groups;
 the user must hold every permission in at least one group.
 The default `AuthProvider::check_permissions` does the per-group check.
-Override it when permissions are tenant-aware, role-derived, time-bound,
+Override it when permissions are role-derived, time-bound,
 or held by an external policy service.
+The method sees the user and the permission names, not the request.
+A rule about one resource, such as its owner or its tenant, goes in a [resource check](resource-access.md).
 
 Use `WITH_PERMISSIONS([])` when an operation needs a signed-in user and no specific permission.
 

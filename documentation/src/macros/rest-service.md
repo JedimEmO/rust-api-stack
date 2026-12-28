@@ -17,7 +17,7 @@ that forward to the macro crate and enable the runtime crates the generated code
 
 ```toml
 [dependencies]
-ras-rest-macro = { version = "0.4", default-features = false }
+ras-rest-macro = { version = "0.5", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 schemars = "1.2"
@@ -199,6 +199,7 @@ Service-level options go between `base_path` and `endpoints`, each followed by a
 | `docs_require_auth: <bool>` | `false` | Require an authenticated caller for the explorer page and `openapi.json`. |
 | `require_json_content_type: <bool>` | `true` | Reject a bodied request whose `Content-Type` is not `application/json` with 415. |
 | `body_limit: <bytes>` | `2097152` (2 MiB) | Maximum request body size. |
+| `resources: { ... }` | none | Resources the server asks your service about before a handler runs; see [Resource access](../resource-access.md). |
 | `feature_gated: <bool>` | `false` | Gate the server and client on the API crate's own features; see [Dependencies and features](#dependencies-and-features). |
 
 > **Note:** when `serve_docs` is enabled the explorer page and `openapi.json` are
@@ -225,6 +226,7 @@ POST WITH_PERMISSIONS(["admin"]) devices/{id: String}(Telemetry) -> Ack {
 | `body_limit: <bytes>` | Overrides the service body limit for this endpoint. |
 | `headers: true` | Passes the request's `axum::http::HeaderMap` to the handler. |
 | `extensions: true` | Passes the request's `axum::http::Extensions` to the handler. |
+| `access: ...` | How access to the resource is decided. Required on operations with a caller when the service declares `resources`; see [Resource access](../resource-access.md). |
 | `version: label` | The current version label; see [Versioning](#versioning). |
 | `versions: [...]` | Legacy routes; see [Versioning](#versioning). |
 | `examples: [...]` | Request examples; see [Examples](#examples). |
@@ -369,7 +371,7 @@ so the implementation needs `#[async_trait::async_trait]` too.
 Each method returns `RestResult<T>`, an alias for `Result<RestResponse<T>, RestError>`.
 Arguments come in this order: the caller or user, the headers when `headers: true`,
 the extensions when `extensions: true`,
-the path parameters, the query parameters, and the body as `request`.
+the resource when `access` names one, the path parameters, the query parameters, and the body as `request`.
 
 ```rust,ignore
 use ras_auth_core::{AuthenticatedUser, Caller};

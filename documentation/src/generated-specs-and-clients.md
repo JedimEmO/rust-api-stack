@@ -18,7 +18,8 @@ pub fn generate_userservice_openrpc_to_file() -> Result<(), std::io::Error>;
 ```
 
 The document includes method names, request and response schemas,
-`x-authentication`, flattened `x-permissions`, grouped `x-permission-groups`, version
+`x-authentication`, flattened `x-permissions`, grouped `x-permission-groups`, the
+[resource check](resource-access.md) as `x-resource-access`, version
 metadata for versioned methods, authored examples and each method's `errors`.
 It validates against the OpenRPC 1.3 meta-schema.
 
@@ -44,7 +45,8 @@ pub fn try_generate_userservice_openapi()
 ```
 
 REST operations include routes, HTTP methods, JSON schemas, bearer auth
-requirements, flattened `x-permissions`, grouped `x-permission-groups` and
+requirements, flattened `x-permissions`, grouped `x-permission-groups`, the
+[resource check](resource-access.md) as `x-resource-access`, and
 authored examples, keyed by name on parameters, request body and response; see
 the [`rest_service!` guide](macros/rest-service.md#examples). REST documents
 validate against the OpenAPI 3.0 schema.
@@ -95,8 +97,8 @@ swaps it for `reqwest-no-provider` on the macro crates and on `ras-transport-cor
 
 ```toml
 [dependencies]
-ras-rest-macro = { version = "0.4.1", default-features = false, features = ["server", "reqwest-no-provider"] }
-ras-jsonrpc-macro = { version = "0.4.1", default-features = false, features = ["server", "reqwest-no-provider"] }
+ras-rest-macro = { version = "0.5.0", default-features = false, features = ["server", "reqwest-no-provider"] }
+ras-jsonrpc-macro = { version = "0.5.0", default-features = false, features = ["server", "reqwest-no-provider"] }
 ras-transport-core = { version = "0.2.1", features = ["reqwest-no-provider"] }
 ```
 

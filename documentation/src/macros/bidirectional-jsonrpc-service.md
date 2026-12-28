@@ -21,7 +21,7 @@ and a native, TUI or browser client enables `client`.
 ```toml
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-ras-jsonrpc-bidirectional-macro = { version = "0.4", default-features = false }
+ras-jsonrpc-bidirectional-macro = { version = "0.5", default-features = false }
 ras-jsonrpc-bidirectional-server = { version = "0.5", optional = true }
 ras-jsonrpc-bidirectional-client = { version = "0.5", optional = true }
 
@@ -53,7 +53,7 @@ and fails to compile for lack of the server runtime.
 The macro crate has one more feature, `permissions`,
 which also emits a permission manifest;
 see [Permission Manifests](../permission-manifests.md).
-It needs `ras-permission-manifest = "0.1"` beside the macro.
+It needs `ras-permission-manifest = "0.2"` beside the macro.
 
 ## Define the service
 
@@ -124,6 +124,12 @@ because the server makes the call and there is no caller to check.
 `UNAUTHORIZED` is accepted there and means the same as no keyword.
 `WITH_PERMISSIONS(...)` and `OPTIONAL_AUTH` there are compile errors;
 decide who may be called in the server code that makes the call.
+
+An optional `resources: { ... }` field, before `client_to_server`,
+declares what the server asks your service about before a handler runs.
+Each `client_to_server` method with a caller then takes `{ access: ... }` after its response type,
+and its handler receives the checked resource between the user and the request.
+[Resource access](../resource-access.md) covers both.
 
 Payload types must implement `Serialize` and `Deserialize`.
 With the client generated, request and response types must also implement `Debug`,
@@ -267,6 +273,7 @@ the router applies the same code rule before sending it.
 
 Params that do not decode into the method's request type get `-32602 "Invalid params"`.
 The generated handler raises `ServerError::InvalidParams` for them.
+A denied resource check gets `-32005 "Resource not found"` or `-32002 "Insufficient permissions"`.
 
 A request without an `id` is a JSON-RPC notification,
 and the server never answers it, not even with an error.

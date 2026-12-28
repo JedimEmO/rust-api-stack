@@ -6,6 +6,45 @@ Each crate has its own version;
 
 ## [Unreleased]
 
+### Added
+
+- `ras-rest-macro` 0.5.0, `ras-file-macro` 0.4.0, `ras-jsonrpc-macro` 0.5.0, `ras-jsonrpc-bidirectional-macro` 0.5.0:
+  the service field `resources` and the operation option `access` declare which resource an operation is about.
+  The generated server calls the service's `authorize_<resource>` method after the permission check and before the handler,
+  and the handler receives what it returned.
+  In a service with `resources`, an operation with a caller and no `access` is a compile error.
+  A definition without `resources` generates the same trait as before.
+  See the [resource access guide](documentation/src/resource-access.md).
+- The same macros write the check into OpenAPI and OpenRPC documents as `x-resource-access`,
+  with the 404 response or the `-32005` error it can cause.
+- `ras-auth-core` 0.3.2: `AccessError`, `AccessResult` and `log_access_denied`.
+- `ras-rest-core` 0.2.2, `ras-file-core` 0.2.2, `ras-jsonrpc-bidirectional-server` 0.5.1:
+  `AccessError` converts into `RestError`, `FileError` and `ServerError`.
+- `ras-jsonrpc-core` 0.3.2: `access_error_to_rpc` and `handler_error_to_rpc`.
+- `ras-jsonrpc-types` 0.3.1: `error_codes::RESOURCE_NOT_FOUND` (`-32005`) and `JsonRpcError::resource_not_found`.
+- `ras-jsonrpc-bidirectional-server` 0.5.1: `ServerError::ResourceNotFound`.
+- `ras-permission-manifest` 0.2.0: `AccessInfo`, and `PermissionManifest::unchecked_operations`,
+  which lists the operations the generated server checks no resource for.
+- `ras-access-codegen` 0.1.0, a crate: the syntax and generated check the four macros share. It is not used directly.
+
+### Changed
+
+- **Breaking:** `ras-permission-manifest` 0.2.0: `OperationPermissions` has a new field `access`, and `SCHEMA_VERSION` is 3.
+  A version 2 manifest still deserializes, with `access` as `Undeclared`.
+  The `permissions` feature of the macros needs this version, so bump both together.
+- `ras-jsonrpc-macro` 0.5.0 generates code that needs `ras-jsonrpc-core` 0.3.2.
+
+### Fixed
+
+- `rest-wasm-example`: any user could read and change any other user's tasks.
+  The demo tokens belong to the demo users, and each task endpoint checks the owner of the list.
+
+### Documentation
+
+- A guide on [resource access](documentation/src/resource-access.md).
+- Corrected the advice to override `AuthProvider::check_permissions` for tenant rules:
+  it never sees which resource a request is about.
+
 ## 2026-12-11
 
 | Crate | Version |

@@ -4,6 +4,7 @@
 
 - [Why typed service definitions](why-typed-service-definitions.md)
 - [Auth in the API contract](auth-in-api-contract.md)
+- [Resource access](resource-access.md)
 
 # Application tutorial
 

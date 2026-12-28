@@ -6,9 +6,9 @@ and implements the generated traits.
 ```toml
 [dependencies]
 workspace-api = { path = "../workspace-api", default-features = false, features = ["server"] }
-ras-auth-core = "0.3.0"
-ras-rest-core = "0.2.1"
-ras-file-core = "0.2.1"
+ras-auth-core = "0.3.2"
+ras-rest-core = "0.2.2"
+ras-file-core = "0.2.2"
 axum = "0.8"
 tokio = { version = "1.0", features = ["full"] }
 async-trait = "0.1"
@@ -57,10 +57,11 @@ Generated REST handler methods return `RestResult<T>`,
 which carries either a `RestResponse` with its status or a `RestError`.
 
 ```rust,ignore
-use ras_auth_core::AuthenticatedUser;
+use ras_auth_core::{AccessError, AccessResult, AuthenticatedUser};
 use ras_rest_core::{RestResponse, RestResult};
 use workspace_api::{
-    CreateTaskRequest, Task, TaskServiceTrait, TasksResponse,
+    CreateTaskRequest, Task, TaskServiceProjectAction, TaskServiceProjectKey, TaskServiceTrait,
+    TasksResponse,
 };
 
 #[derive(Clone)]
@@ -70,29 +71,58 @@ pub struct TaskHandlers {
 
 #[async_trait::async_trait]
 impl TaskServiceTrait for TaskHandlers {
-    async fn get_projects_by_project_id_tasks(
+    type Project = ProjectRow;
+
+    async fn authorize_project(
         &self,
         user: &AuthenticatedUser,
-        project_id: String,
+        action: TaskServiceProjectAction,
+        key: TaskServiceProjectKey<'_>,
+    ) -> AccessResult<ProjectRow> {
+        let project = self
+            .tasks
+            .project(key.project_id)
+            .await
+            .map_err(AccessError::internal)?
+            .ok_or(AccessError::NotFound)?;
+        match (project.role_of(&user.user_id), action) {
+            (None, _) => Err(AccessError::NotFound),
+            (Some(Role::Viewer), TaskServiceProjectAction::Write) => Err(AccessError::Forbidden),
+            (Some(_), _) => Ok(project),
+        }
+    }
+
+    async fn get_projects_by_project_id_tasks(
+        &self,
+        _user: &AuthenticatedUser,
+        project: ProjectRow,
+        _project_id: String,
     ) -> RestResult<TasksResponse> {
-        let tasks = self.tasks.visible_to(user, &project_id).await?;
+        let tasks = self.tasks.in_project(&project).await?;
         Ok(RestResponse::ok(TasksResponse { tasks }))
     }
 
     async fn post_projects_by_project_id_tasks(
         &self,
         user: &AuthenticatedUser,
-        project_id: String,
+        project: ProjectRow,
+        _project_id: String,
         request: CreateTaskRequest,
     ) -> RestResult<Task> {
-        let task = self.tasks.create(user, project_id, request).await?;
+        let task = self.tasks.create(user, &project, request).await?;
         Ok(RestResponse::created(task))
     }
+
+    // authorize_task and the other endpoints follow the same shape.
 }
 ```
 
+`authorize_project` answers for every operation on a project, so the membership rule is written once.
+The server calls it after the permission check, and a handler only runs with the `ProjectRow` it returned.
+Somebody outside the project gets the same 404 as for a project that does not exist.
+
 The generated signature mirrors the API declaration.
-Protected endpoints get `&AuthenticatedUser`, path parameters are typed arguments,
+Protected endpoints get `&AuthenticatedUser`, then the checked resource, path parameters are typed arguments,
 and request bodies are typed structs.
 The method name is the HTTP method followed by the path, with `by_` before each path parameter.
 

@@ -15,9 +15,9 @@ name = "workspace-api"
 edition = "2024"
 
 [dependencies]
-ras-rest-macro = { version = "0.4.0", default-features = false }
-ras-file-macro = { version = "0.3.0", default-features = false }
-ras-jsonrpc-bidirectional-macro = { version = "0.4.0", default-features = false }
+ras-rest-macro = { version = "0.5.0", default-features = false }
+ras-file-macro = { version = "0.4.0", default-features = false }
+ras-jsonrpc-bidirectional-macro = { version = "0.5.0", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 schemars = { version = "1.2", optional = true }

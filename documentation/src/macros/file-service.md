@@ -19,7 +19,7 @@ macro crate features:
 
 ```toml
 [dependencies]
-ras-file-macro = { version = "0.3", default-features = false }
+ras-file-macro = { version = "0.4", default-features = false }
 ras-file-core = { version = "0.2.1", optional = true }
 ras-auth-core = { version = "0.3", optional = true }
 serde = { version = "1.0", features = ["derive"] }
@@ -136,12 +136,13 @@ file_service!({
 The endpoint grammar is:
 
 ```text
-UPLOAD   AUTH path/{param: Type}/segment multipart { UPLOAD_OPTIONS } -> ResponseType
+UPLOAD   AUTH path/{param: Type}/segment multipart { UPLOAD_OPTIONS } -> ResponseType { access: ... }
 DOWNLOAD AUTH path/{param: Type}/segment { DOWNLOAD_OPTIONS }
 ```
 
 Path segments are Rust identifiers, so use `profile_picture`, not `profile-picture`.
 An upload is always a `POST` and a download is always a `GET`.
+The block after an upload's response type holds only `access`, and is left out in a service without `resources`.
 A download's options block is optional,
 and a download declares no response type, because the handler returns `DownloadResponse`.
 
@@ -153,6 +154,7 @@ and a download declares no response type, because the handler returns `DownloadR
 | `base_path: "..."` | required | Path the router nests all endpoints under. |
 | `openapi: <bool>` or `openapi: { output: "..." }` | off | Emit the OpenAPI functions; `output` sets the file path. |
 | `feature_gated: <bool>` | `false` | Gate generated code on the invoking crate's `server`, `client` and `reqwest` features. |
+| `resources: { ... }` | none | Resources the server asks your service about before a handler runs; see [Resource access](../resource-access.md). |
 | `endpoints: [...]` | empty | The `UPLOAD` and `DOWNLOAD` endpoints. |
 
 ### Upload options
@@ -190,8 +192,9 @@ A `text` part is read into memory as a UTF-8 `String`.
 | --- | --- | --- |
 | `content_types: ["..."]` | empty | Content types listed in the OpenAPI document. |
 | `ranges: <bool>` | `false` | Advertise `206 Partial Content` in the OpenAPI document. |
+| `access: ...` | none | How access to the resource is decided. Required on operations with a caller when the service declares `resources`; see [Resource access](../resource-access.md). |
 
-Both download options only describe the endpoint.
+`content_types` and `ranges` only describe the endpoint.
 The generated server does not filter responses by content type and does not parse `Range`;
 a handler that advertises ranges reads `ctx.range()` and builds the partial response itself.
 
@@ -375,6 +378,11 @@ The route is never rejected for auth reasons,
 and the caller arrives through `FileRequestContext`,
 not as a separate `Caller` parameter:
 `ctx.user` is `Some(user)` for a valid credential and `None` otherwise.
+
+A permission does not say *which* file a caller may read or write.
+Declare the files as a [resource](../resource-access.md) and the server asks your service first,
+before a download starts and before any of an upload is read.
+The handler, or `<name>_begin` for an upload, receives the checked resource right after `ctx`.
 
 ## Use the generated Rust client
 

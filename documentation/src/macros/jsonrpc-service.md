@@ -16,7 +16,7 @@ that forward to the macro crate and enable the runtime crates the generated code
 
 ```toml
 [dependencies]
-ras-jsonrpc-macro = { version = "0.4", default-features = false }
+ras-jsonrpc-macro = { version = "0.5", default-features = false }
 ras-jsonrpc-types = "0.3"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -154,7 +154,11 @@ These optional fields go between them:
 | `docs_require_auth: <bool>` | `false` | Require an authenticated caller for the explorer page and `openrpc.json`. |
 | `require_json_content_type: <bool>` | `true` | Reject a request whose `Content-Type` is not `application/json` with HTTP 415. |
 | `body_limit: <bytes>` | `2097152` (2 MiB) | Maximum request body size. |
+| `resources: { ... }` | none | Resources the server asks your service about before a handler runs; see [Resource access](../resource-access.md). |
 | `feature_gated: <bool>` | `false` | Gate the server and client on the API crate's own features; see [Dependencies and features](#dependencies-and-features). |
+
+In a service with `resources`, each method says how access is decided with `access` in its `{ ... }` block.
+The handler receives the checked resource between the user and the request.
 
 The `Content-Type` check runs before the body is parsed.
 A cross-origin `text/plain` POST skips the CORS preflight,
@@ -301,7 +305,8 @@ convert it to a `PublicRpcError` to forward it on purpose.
 Use any code outside `-32768..=-32000`, the range JSON-RPC reserves,
 or `-32602` for your own validation failures.
 Any other reserved code is logged and replaced by `-32603`,
-because several of them carry meaning here: the HTTP layer answers `-32001` to `-32004` with 401 or 403.
+because several of them carry meaning here: the HTTP layer answers `-32001` to `-32004` with 401 or 403,
+and `-32005` hides a resource.
 A public error is sent with HTTP 200, like other JSON-RPC errors.
 The generated Rust client returns it as `TransportError::JsonRpc { code, message, data }`.
 
@@ -317,9 +322,10 @@ The generated server answers with these codes:
 | `-32602` | `Invalid params` | The params do not decode as the request type, or a legacy request failed to migrate. | 200 |
 | `-32603` | `Internal error` | A handler error that is not a `PublicRpcError`, or a legacy response failed to migrate. | 200 |
 | `-32001` | `Authentication required` | No credential for a `WITH_PERMISSIONS` method, or an invalid one. | 401 |
-| `-32002` | `Insufficient permissions` | No permission group matched; `data.required` lists the permissions. | 403 |
+| `-32002` | `Insufficient permissions` | No permission group matched; `data.required` lists the permissions. Without `data`, a [resource check](../resource-access.md) answered `Forbidden`. | 403 |
 | `-32003` | `Token expired` | The auth provider reported an expired token. | 401 |
 | `-32004` | `CSRF validation failed` | A cookie credential without a valid CSRF token. | 403 |
+| `-32005` | `Resource not found` | A resource check answered `NotFound`. | 200 |
 
 A credential that is present but invalid is rejected only for `WITH_PERMISSIONS` methods.
 `UNAUTHORIZED` and `OPTIONAL_AUTH` methods ignore it, as public REST and file routes do.
