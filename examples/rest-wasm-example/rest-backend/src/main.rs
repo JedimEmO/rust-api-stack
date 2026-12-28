@@ -1,3 +1,4 @@
+mod policy;
 mod simple_auth;
 
 use anyhow::Result;
@@ -7,7 +8,7 @@ use tower_http::cors::{Any, CorsLayer};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use uuid::Uuid;
 
-use ras_auth_core::AuthenticatedUser;
+use ras_auth_core::{AccessResult, AuthenticatedUser};
 use ras_rest_core::{RestError, RestResponse, RestResult};
 
 use rest_api::*;
@@ -26,6 +27,18 @@ struct UserServiceImpl {
 
 #[async_trait::async_trait]
 impl UserServiceTrait for UserServiceImpl {
+    /// The policy decides on the path alone, so there is no row to pass on to the handler.
+    type TaskList = ();
+
+    async fn authorize_task_list(
+        &self,
+        user: &AuthenticatedUser,
+        action: UserServiceTaskListAction,
+        key: UserServiceTaskListKey<'_>,
+    ) -> AccessResult<()> {
+        policy::task_list(user, action, key.user_id)
+    }
+
     async fn get_users(&self) -> RestResult<UsersResponse> {
         let users = self.state.users.lock().unwrap();
         let users_vec: Vec<User> = users.values().cloned().collect();
@@ -100,6 +113,7 @@ impl UserServiceTrait for UserServiceImpl {
     async fn get_users_by_user_id_tasks(
         &self,
         _user: &AuthenticatedUser,
+        _access: (),
         user_id: String,
     ) -> RestResult<TasksResponse> {
         let tasks = self.state.tasks.lock().unwrap();
@@ -112,6 +126,7 @@ impl UserServiceTrait for UserServiceImpl {
     async fn post_users_by_user_id_tasks(
         &self,
         _user: &AuthenticatedUser,
+        _access: (),
         user_id: String,
         request: CreateTaskRequest,
     ) -> RestResult<Task> {
@@ -133,6 +148,7 @@ impl UserServiceTrait for UserServiceImpl {
     async fn put_users_by_user_id_tasks_by_task_id(
         &self,
         _user: &AuthenticatedUser,
+        _access: (),
         user_id: String,
         task_id: String,
         request: UpdateTaskRequest,
@@ -164,6 +180,7 @@ impl UserServiceTrait for UserServiceImpl {
     async fn delete_users_by_user_id_tasks_by_task_id(
         &self,
         _user: &AuthenticatedUser,
+        _access: (),
         user_id: String,
         task_id: String,
     ) -> RestResult<()> {
@@ -215,6 +232,7 @@ impl UserServiceTrait for UserServiceImpl {
     async fn get_users_by_user_id_tasks_search(
         &self,
         _user: &AuthenticatedUser,
+        _access: (),
         user_id: String,
         completed: Option<bool>,
         page: Option<u32>,
@@ -311,6 +329,7 @@ async fn main() -> Result<()> {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+    use tower::ServiceExt;
 
     fn empty_service() -> UserServiceImpl {
         UserServiceImpl {
@@ -403,6 +422,7 @@ mod tests {
         let first = service
             .post_users_by_user_id_tasks(
                 &user,
+                (),
                 user_id.clone(),
                 CreateTaskRequest {
                     title: "Draft docs".to_string(),
@@ -414,6 +434,7 @@ mod tests {
         let second = service
             .post_users_by_user_id_tasks(
                 &user,
+                (),
                 user_id.clone(),
                 CreateTaskRequest {
                     title: "Review examples".to_string(),
@@ -429,6 +450,7 @@ mod tests {
         let updated = service
             .put_users_by_user_id_tasks_by_task_id(
                 &user,
+                (),
                 user_id.clone(),
                 first.body.id.clone(),
                 UpdateTaskRequest {
@@ -445,6 +467,7 @@ mod tests {
         let completed = service
             .get_users_by_user_id_tasks_search(
                 &user,
+                (),
                 user_id.clone(),
                 Some(true),
                 Some(1),
@@ -456,18 +479,23 @@ mod tests {
         assert_eq!(completed.body.tasks[0].id, first.body.id);
 
         let all_tasks = service
-            .get_users_by_user_id_tasks(&user, user_id.clone())
+            .get_users_by_user_id_tasks(&user, (), user_id.clone())
             .await
             .expect("list tasks");
         assert_eq!(all_tasks.body.tasks.len(), 2);
 
         service
-            .delete_users_by_user_id_tasks_by_task_id(&user, user_id.clone(), first.body.id.clone())
+            .delete_users_by_user_id_tasks_by_task_id(
+                &user,
+                (),
+                user_id.clone(),
+                first.body.id.clone(),
+            )
             .await
             .expect("delete task");
 
         let remaining = service
-            .get_users_by_user_id_tasks(&user, user_id)
+            .get_users_by_user_id_tasks(&user, (), user_id)
             .await
             .expect("list remaining tasks");
         assert_eq!(remaining.body.tasks.len(), 1);
@@ -482,6 +510,7 @@ mod tests {
         let error = service
             .put_users_by_user_id_tasks_by_task_id(
                 &user,
+                (),
                 "missing-user".to_string(),
                 "missing-task".to_string(),
                 UpdateTaskRequest {
@@ -504,6 +533,7 @@ mod tests {
         service
             .post_users_by_user_id_tasks(
                 &user,
+                (),
                 "user-1".to_string(),
                 CreateTaskRequest {
                     title: "Existing task".to_string(),
@@ -516,6 +546,7 @@ mod tests {
         let error = service
             .put_users_by_user_id_tasks_by_task_id(
                 &user,
+                (),
                 "user-1".to_string(),
                 "missing-task".to_string(),
                 UpdateTaskRequest {
@@ -540,6 +571,7 @@ mod tests {
         let task = service
             .post_users_by_user_id_tasks(
                 &user,
+                (),
                 user_id.clone(),
                 CreateTaskRequest {
                     title: "First task".to_string(),
@@ -551,11 +583,65 @@ mod tests {
             .body;
 
         let result = service
-            .get_users_by_user_id_tasks_search(&user, user_id, None, Some(0), Some(10))
+            .get_users_by_user_id_tasks_search(&user, (), user_id, None, Some(0), Some(10))
             .await
             .expect("search tasks");
 
         assert_eq!(result.body.tasks.len(), 1);
         assert_eq!(result.body.tasks[0].id, task.id);
+    }
+
+    /// Sends one request through the router, as the holder of a demo token.
+    async fn send(method: &str, uri: &str, token: &str, body: &str) -> http::StatusCode {
+        let app = UserServiceBuilder::new(empty_service())
+            .auth_provider(SimpleAuthProvider)
+            .build();
+        let request = http::Request::builder()
+            .method(method)
+            .uri(format!("/api/v1{uri}"))
+            .header("authorization", format!("Bearer {token}"))
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap();
+        app.oneshot(request).await.unwrap().status()
+    }
+
+    /// Every task route, with John (`validtoken`, user 1) and the admin (`admintoken`, user 2).
+    #[tokio::test]
+    async fn task_routes_refuse_other_users() {
+        const NEW: &str = r#"{"title":"t","description":"d"}"#;
+        let routes = [
+            ("GET", "tasks", "", 200, 200),
+            ("GET", "tasks/search", "", 200, 200),
+            ("POST", "tasks", NEW, 201, 403),
+            // The owner gets past the check, to a task that does not exist.
+            ("PUT", "tasks/x", "{}", 404, 403),
+            ("DELETE", "tasks/x", "", 404, 403),
+        ];
+        for (method, path, body, own, others_as_admin) in routes {
+            let route = format!("{method} {path}");
+            let johns = format!("/users/1/{path}");
+            let admins = format!("/users/2/{path}");
+            assert_eq!(
+                send(method, &johns, "validtoken", body).await,
+                own,
+                "{route}"
+            );
+            assert_eq!(
+                send(method, &admins, "admintoken", body).await,
+                own,
+                "{route}"
+            );
+            assert_eq!(
+                send(method, &admins, "validtoken", body).await,
+                404,
+                "{route}"
+            );
+            assert_eq!(
+                send(method, &johns, "admintoken", body).await,
+                others_as_admin,
+                "{route}"
+            );
+        }
     }
 }

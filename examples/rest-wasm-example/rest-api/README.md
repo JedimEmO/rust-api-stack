@@ -12,6 +12,7 @@ and [`typescript-example`](../typescript-example/README.md) calls it through a g
 - path parameters, as in `users/{id: String}` and `users/{user_id: String}/tasks/{task_id: String}`
 - query parameters, as in `search/users ? q: String & limit: Option<u32> & offset: Option<u32>`
 - public endpoints with `UNAUTHORIZED` and protected ones with `WITH_PERMISSIONS(["admin"])` or `WITH_PERMISSIONS(["user"])`
+- a `task_list` resource, and an `access` option on every endpoint that needs a login
 - doc comments, which become the operation summaries
 - authored examples on `GET users/{id}`, one success and one 404 error, and on `GET search/users`
 - `serve_docs: true` with `docs_path: "/docs"`, which serves the API explorer and the OpenAPI document at `/api/v1/docs`

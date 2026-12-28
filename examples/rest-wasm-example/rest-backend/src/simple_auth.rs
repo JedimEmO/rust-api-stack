@@ -14,7 +14,7 @@ impl AuthProvider for SimpleAuthProvider {
                     permissions.insert("user".to_string());
 
                     Ok(AuthenticatedUser {
-                        user_id: "testuser".to_string(),
+                        user_id: "1".to_string(),
                         permissions,
                         metadata: None,
                     })
@@ -25,7 +25,7 @@ impl AuthProvider for SimpleAuthProvider {
                     permissions.insert("user".to_string());
 
                     Ok(AuthenticatedUser {
-                        user_id: "admin".to_string(),
+                        user_id: "2".to_string(),
                         permissions,
                         metadata: None,
                     })
@@ -49,7 +49,7 @@ mod tests {
             .await
             .expect("valid user token");
 
-        assert_eq!(user.user_id, "testuser");
+        assert_eq!(user.user_id, "1");
         assert!(user.permissions.contains("user"));
         assert!(!user.permissions.contains("admin"));
     }
@@ -63,7 +63,7 @@ mod tests {
             .await
             .expect("valid admin token");
 
-        assert_eq!(user.user_id, "admin");
+        assert_eq!(user.user_id, "2");
         assert!(user.permissions.contains("user"));
         assert!(user.permissions.contains("admin"));
     }
