@@ -208,12 +208,7 @@ impl AuthProvider for Tokens {
                 "root" => "admin",
                 _ => "user",
             };
-            Ok(AuthenticatedUser {
-                user_id: token,
-                permissions: [permission.to_string()].into(),
-                tenant: None,
-                metadata: None,
-            })
+            Ok(AuthenticatedUser::new(token).with_permissions([permission]))
         })
     }
 }

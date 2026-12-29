@@ -83,15 +83,11 @@ async fn test_chat_server_with_rate_limit(
 }
 
 fn test_user(username: &str, permissions: &[&str]) -> AuthenticatedUser {
-    AuthenticatedUser {
-        user_id: username.to_string(),
-        permissions: permissions
+    AuthenticatedUser::new(username).with_permissions(
+        permissions
             .iter()
-            .map(|permission| (*permission).to_string())
-            .collect(),
-        tenant: None,
-        metadata: Default::default(),
-    }
+            .map(|permission| (*permission).to_string()),
+    )
 }
 
 fn request(id: &str, method: &str, params: serde_json::Value) -> WebSocketIoMessage {

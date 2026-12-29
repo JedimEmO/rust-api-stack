@@ -275,7 +275,7 @@ fn create_metadata_from_headers(headers: &HeaderMap) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{collections::HashSet, sync::Mutex};
+    use std::sync::Mutex;
 
     use axum::http::HeaderValue;
     use ras_auth_core::{AuthError, AuthFuture};
@@ -309,12 +309,7 @@ mod tests {
     }
 
     fn test_user() -> AuthenticatedUser {
-        AuthenticatedUser {
-            user_id: "user-1".to_string(),
-            permissions: HashSet::from(["chat:read".to_string()]),
-            tenant: None,
-            metadata: None,
-        }
+        AuthenticatedUser::new("user-1").with_permissions(["chat:read"])
     }
 
     #[test]

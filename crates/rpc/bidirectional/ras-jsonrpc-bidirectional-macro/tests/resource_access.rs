@@ -192,12 +192,7 @@ async fn send(caller: Option<&str>, method: &str, params: Value, id: Option<Valu
     let context = Arc::new(ConnectionContext::new(connection_id, sender));
     if let Some(caller) = caller {
         let permission = if caller == "guest" { "none" } else { "user" };
-        let user = AuthenticatedUser {
-            user_id: caller.to_string(),
-            permissions: [permission.to_string()].into(),
-            tenant: None,
-            metadata: None,
-        };
+        let user = AuthenticatedUser::new(caller).with_permissions([permission]);
         context.set_user(user).await;
     }
 

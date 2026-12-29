@@ -600,7 +600,7 @@ mod tests {
     use ras_auth_core::{AuthError, AuthenticatedUser};
     use ras_jsonrpc_bidirectional_types::BidirectionalMessage;
     use serde_json::json;
-    use std::collections::{HashSet, VecDeque};
+    use std::collections::VecDeque;
 
     // Mock auth provider for testing
     #[derive(Clone)]
@@ -610,12 +610,7 @@ mod tests {
         fn authenticate(&self, token: String) -> ras_auth_core::AuthFuture<'_> {
             Box::pin(async move {
                 if token == "valid_token" {
-                    Ok(AuthenticatedUser {
-                        user_id: "test_user".to_string(),
-                        permissions: HashSet::new(),
-                        tenant: None,
-                        metadata: None,
-                    })
+                    Ok(AuthenticatedUser::new("test_user"))
                 } else {
                     Err(AuthError::InvalidToken)
                 }
@@ -624,12 +619,7 @@ mod tests {
     }
 
     fn test_user() -> AuthenticatedUser {
-        AuthenticatedUser {
-            user_id: "test_user".to_string(),
-            permissions: HashSet::new(),
-            tenant: None,
-            metadata: None,
-        }
+        AuthenticatedUser::new("test_user")
     }
 
     struct InMemorySocket {

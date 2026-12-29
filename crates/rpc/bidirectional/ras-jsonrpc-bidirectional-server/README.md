@@ -32,7 +32,7 @@ use ras_jsonrpc_bidirectional_server::{
     service::{BuiltWebSocketService, create_router_service, websocket_handler},
 };
 use serde_json::{Value, json};
-use std::{collections::HashSet, sync::Arc};
+use std::sync::Arc;
 
 struct DemoAuthProvider;
 
@@ -42,12 +42,7 @@ impl AuthProvider for DemoAuthProvider {
             if token != "demo-token" {
                 return Err(AuthError::InvalidToken);
             }
-            Ok(AuthenticatedUser {
-                user_id: "demo-user".to_string(),
-                permissions: HashSet::from(["user".to_string()]),
-                tenant: None,
-                metadata: None,
-            })
+            Ok(AuthenticatedUser::new("demo-user").with_permissions(["user"]))
         })
     }
 }

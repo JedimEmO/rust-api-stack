@@ -193,12 +193,7 @@ impl MessageHandler for AllowListHandler {
 }
 
 fn auth_user(id: &str) -> ras_auth_core::AuthenticatedUser {
-    ras_auth_core::AuthenticatedUser {
-        user_id: id.to_string(),
-        permissions: std::collections::HashSet::new(),
-        tenant: None,
-        metadata: None,
-    }
+    ras_auth_core::AuthenticatedUser::new(id)
 }
 
 /// Auth provider that replays a fixed sequence of results, then fails.

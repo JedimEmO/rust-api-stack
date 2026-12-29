@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::Router;
@@ -35,15 +35,7 @@ impl AuthProvider for MockAuthProvider {
 }
 
 pub fn mock_user(user_id: &str, permissions: &[&str]) -> AuthenticatedUser {
-    AuthenticatedUser {
-        user_id: user_id.to_string(),
-        permissions: permissions
-            .iter()
-            .map(|p| (*p).to_string())
-            .collect::<HashSet<_>>(),
-        tenant: None,
-        metadata: None,
-    }
+    AuthenticatedUser::new(user_id).with_permissions(permissions.iter().map(|p| (*p).to_string()))
 }
 
 pub fn mock_http_server(router: Router) -> TestServer {

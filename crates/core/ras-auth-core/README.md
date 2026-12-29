@@ -24,8 +24,6 @@ so a crate that uses those macros needs this dependency too.
 An `AuthProvider` turns a token string into an `AuthenticatedUser`, or rejects it.
 
 ```rust
-use std::collections::HashSet;
-
 use ras_auth_core::{AuthError, AuthFuture, AuthProvider, AuthenticatedUser};
 
 struct MyAuthProvider;
@@ -37,15 +35,7 @@ impl AuthProvider for MyAuthProvider {
                 return Err(AuthError::InvalidToken);
             }
 
-            Ok(AuthenticatedUser {
-                user_id: "user-123".to_string(),
-                permissions: HashSet::from([
-                    "read".to_string(),
-                    "write".to_string(),
-                ]),
-                tenant: None,
-                metadata: None,
-            })
+            Ok(AuthenticatedUser::new("user-123").with_permissions(["read", "write"]))
         })
     }
 }
@@ -77,8 +67,6 @@ so a provider that only looks at the token leaves it alone.
 Override it to read what a layer attached:
 
 ```rust
-use std::collections::HashSet;
-
 use ras_auth_core::{AuthError, AuthFuture, AuthProvider, AuthenticatedUser};
 
 /// Inserted by the layer that terminates TLS. Extension values must be `Clone`.
@@ -106,12 +94,7 @@ impl AuthProvider for ServiceAuthProvider {
                 return Err(AuthError::InvalidToken);
             }
 
-            Ok(AuthenticatedUser {
-                user_id: peer.0.clone(),
-                permissions: HashSet::from(["read".to_string()]),
-                tenant: None,
-                metadata: None,
-            })
+            Ok(AuthenticatedUser::new(peer.0.clone()).with_permissions(["read"]))
         })
     }
 }
@@ -133,7 +116,8 @@ Otherwise the default sends the call to the wrapper's `authenticate`, and the in
 ## Main items
 
 - `AuthProvider`: validates a token and checks permissions.
-- `AuthenticatedUser`: the user ID, a `HashSet<String>` of permissions, and optional JSON metadata.
+- `AuthenticatedUser`: the user ID, a `HashSet<String>` of permissions, the tenant, and optional JSON metadata.
+  Build one with `new` and the `with_` methods.
 - `AuthError`: `InvalidToken`, `TokenExpired`, `InsufficientPermissions`, `AuthenticationRequired` and `Internal`.
   It is deliberately not `Serialize`, because `InsufficientPermissions` carries the caller's full permission set.
 - `AuthFuture` and `AuthResult`: the boxed future and result types `AuthProvider` returns.

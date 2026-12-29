@@ -18,12 +18,9 @@ fn tenant(id: &str) -> TenantId {
 }
 
 fn user(user_id: &str, tenant: Option<&TenantId>) -> AuthenticatedUser {
-    AuthenticatedUser {
-        user_id: user_id.to_string(),
-        permissions: ["admin".to_string()].into(),
-        tenant: tenant.cloned(),
-        metadata: None,
-    }
+    AuthenticatedUser::new(user_id)
+        .with_permissions(["admin"])
+        .with_tenant(tenant.cloned())
 }
 
 struct Peer {

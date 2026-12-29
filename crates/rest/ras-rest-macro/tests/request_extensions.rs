@@ -13,19 +13,13 @@ use ras_auth_core::{AuthError, AuthFuture, AuthProvider, AuthenticatedUser, Call
 use ras_rest_core::{RestResponse, RestResult};
 use ras_rest_macro::rest_service;
 use serde_json::{Value, json};
-use std::collections::HashSet;
 
 /// What a transport layer knows about the connection, such as a mutual-TLS peer.
 #[derive(Clone)]
 struct Peer(&'static str);
 
 fn user(user_id: &str) -> AuthenticatedUser {
-    AuthenticatedUser {
-        user_id: user_id.to_string(),
-        permissions: HashSet::from(["admin".to_string()]),
-        tenant: None,
-        metadata: None,
-    }
+    AuthenticatedUser::new(user_id).with_permissions(["admin"])
 }
 
 /// Implements `authenticate` only.

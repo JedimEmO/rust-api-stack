@@ -103,12 +103,9 @@ mod tests {
     #[test]
     fn reexported_auth_types_support_permission_checks() {
         let provider = TestAuthProvider;
-        let user = AuthenticatedUser {
-            user_id: "user-1".to_string(),
-            permissions: HashSet::from(["widgets:read".to_string()]),
-            tenant: None,
-            metadata: Some(json!({ "tenant": "demo" })),
-        };
+        let user = AuthenticatedUser::new("user-1")
+            .with_permissions(["widgets:read"])
+            .with_metadata(json!({ "tenant": "demo" }));
 
         let allowed = provider.check_permissions(&user, &["widgets:read".to_string()]);
         assert!(allowed.is_ok());

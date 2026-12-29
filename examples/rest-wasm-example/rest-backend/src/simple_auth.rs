@@ -13,24 +13,14 @@ impl AuthProvider for SimpleAuthProvider {
                     let mut permissions = HashSet::new();
                     permissions.insert("user".to_string());
 
-                    Ok(AuthenticatedUser {
-                        user_id: "1".to_string(),
-                        permissions,
-                        tenant: None,
-                        metadata: None,
-                    })
+                    Ok(AuthenticatedUser::new("1").with_permissions(permissions))
                 }
                 "admintoken" => {
                     let mut permissions = HashSet::new();
                     permissions.insert("admin".to_string());
                     permissions.insert("user".to_string());
 
-                    Ok(AuthenticatedUser {
-                        user_id: "2".to_string(),
-                        permissions,
-                        tenant: None,
-                        metadata: None,
-                    })
+                    Ok(AuthenticatedUser::new("2").with_permissions(permissions))
                 }
                 _ => Err(AuthError::InvalidToken),
             }

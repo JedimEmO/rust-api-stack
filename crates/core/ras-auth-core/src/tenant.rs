@@ -166,7 +166,6 @@ fn log_refusal(operation: &str, user: &AuthenticatedUser, reason: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashSet;
 
     struct Row(&'static str);
 
@@ -177,12 +176,7 @@ mod tests {
     }
 
     fn user(tenant: Option<&str>) -> AuthenticatedUser {
-        AuthenticatedUser {
-            user_id: "u".to_string(),
-            permissions: HashSet::new(),
-            tenant: tenant.map(|id| TenantId::new(id).unwrap()),
-            metadata: None,
-        }
+        AuthenticatedUser::new("u").with_tenant(tenant.map(|id| TenantId::new(id).unwrap()))
     }
 
     #[test]

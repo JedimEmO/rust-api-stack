@@ -328,7 +328,7 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashSet;
+
     use tower::ServiceExt;
 
     fn empty_service() -> UserServiceImpl {
@@ -341,15 +341,11 @@ mod tests {
     }
 
     fn auth_user(user_id: &str, permissions: &[&str]) -> AuthenticatedUser {
-        AuthenticatedUser {
-            user_id: user_id.to_string(),
-            permissions: permissions
+        AuthenticatedUser::new(user_id).with_permissions(
+            permissions
                 .iter()
-                .map(|permission| (*permission).to_string())
-                .collect::<HashSet<_>>(),
-            tenant: None,
-            metadata: None,
-        }
+                .map(|permission| (*permission).to_string()),
+        )
     }
 
     #[tokio::test]

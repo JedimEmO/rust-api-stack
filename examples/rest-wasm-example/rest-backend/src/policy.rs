@@ -26,12 +26,7 @@ mod tests {
     use super::*;
 
     fn user(user_id: &str, permission: &str) -> AuthenticatedUser {
-        AuthenticatedUser {
-            user_id: user_id.to_string(),
-            permissions: [permission.to_string()].into(),
-            tenant: None,
-            metadata: None,
-        }
+        AuthenticatedUser::new(user_id).with_permissions([permission])
     }
 
     #[test]

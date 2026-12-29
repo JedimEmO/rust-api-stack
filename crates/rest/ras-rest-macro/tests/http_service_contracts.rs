@@ -30,12 +30,7 @@ impl AuthProvider for MockAuth {
             if authorization == "admin-token" {
                 let mut permissions = HashSet::new();
                 permissions.insert("admin".to_string());
-                Ok(AuthenticatedUser {
-                    user_id: "admin".to_string(),
-                    permissions,
-                    tenant: None,
-                    metadata: None,
-                })
+                Ok(AuthenticatedUser::new("admin").with_permissions(permissions))
             } else {
                 Err(AuthError::InvalidToken)
             }

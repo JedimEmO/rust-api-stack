@@ -333,15 +333,9 @@ impl ConnectionContext {
 mod tests {
     use super::*;
     use ras_auth_core::AuthenticatedUser;
-    use std::collections::HashSet;
 
     fn user(id: &str, perms: &[&str]) -> AuthenticatedUser {
-        AuthenticatedUser {
-            user_id: id.to_string(),
-            permissions: perms.iter().map(|s| s.to_string()).collect::<HashSet<_>>(),
-            tenant: None,
-            metadata: None,
-        }
+        AuthenticatedUser::new(id).with_permissions(perms.iter().map(|s| s.to_string()))
     }
 
     fn ctx() -> ConnectionContext {

@@ -44,8 +44,9 @@ Each crate has its own version;
 
 ### Changed
 
-- **Breaking:** `ras-auth-core` 0.4.0: `AuthenticatedUser` has a new field `tenant`.
-  Add `tenant: None` where you construct one.
+- **Breaking:** `ras-auth-core` 0.4.0: `AuthenticatedUser` has a new field `tenant` and is `#[non_exhaustive]`.
+  Construct one with `AuthenticatedUser::new(user_id).with_permissions(permissions)`,
+  followed by `with_tenant` and `with_metadata` where you need them.
   A token without a tenant works as before.
 - **Breaking:** the crates that expose `ras-auth-core` types move with it:
   `ras-rest-core` 0.3.0, `ras-file-core` 0.3.0, `ras-jsonrpc-core` 0.4.0, `ras-identity-session` 0.6.0,

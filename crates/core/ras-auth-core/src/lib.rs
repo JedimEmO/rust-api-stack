@@ -114,7 +114,12 @@ pub enum AuthError {
 }
 
 /// Represents an authenticated user with their permissions.
+///
+/// Build one with [`AuthenticatedUser::new`] and the `with_` methods. The struct is
+/// `#[non_exhaustive]`, so a later field does not break an [`AuthProvider`] that does not set it.
+/// What a provider leaves out grants nothing: no permissions, and no tenant.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AuthenticatedUser {
     /// Unique identifier for the user.
     pub user_id: String,
@@ -136,6 +141,39 @@ pub struct AuthenticatedUser {
 
     /// Optional additional metadata about the user.
     pub metadata: Option<serde_json::Value>,
+}
+
+impl AuthenticatedUser {
+    /// A user with this ID and nothing else.
+    pub fn new(user_id: impl Into<String>) -> Self {
+        Self {
+            user_id: user_id.into(),
+            permissions: HashSet::new(),
+            tenant: None,
+            metadata: None,
+        }
+    }
+
+    /// Sets the permissions, in place of any set before.
+    pub fn with_permissions<P: Into<String>>(
+        mut self,
+        permissions: impl IntoIterator<Item = P>,
+    ) -> Self {
+        self.permissions = permissions.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Limits the session to a tenant. Takes a [`TenantId`], or an `Option` of one.
+    pub fn with_tenant(mut self, tenant: impl Into<Option<TenantId>>) -> Self {
+        self.tenant = tenant.into();
+        self
+    }
+
+    /// Attaches metadata. Takes a JSON value, or an `Option` of one.
+    pub fn with_metadata(mut self, metadata: impl Into<Option<serde_json::Value>>) -> Self {
+        self.metadata = metadata.into();
+        self
+    }
 }
 
 /// The caller of an `OPTIONAL_AUTH` route.
@@ -296,12 +334,9 @@ mod tests {
                     return Err(AuthError::InvalidToken);
                 }
 
-                Ok(AuthenticatedUser {
-                    user_id: "user-1".to_string(),
-                    permissions: HashSet::from(["widgets:read".to_string()]),
-                    tenant: None,
-                    metadata: Some(json!({ "tenant": "acme" })),
-                })
+                Ok(AuthenticatedUser::new("user-1")
+                    .with_permissions(["widgets:read"])
+                    .with_metadata(json!({ "tenant": "acme" })))
             })
         }
     }
@@ -317,15 +352,28 @@ mod tests {
     }
 
     fn user_with_permissions(permissions: &[&str]) -> AuthenticatedUser {
-        AuthenticatedUser {
-            user_id: "user-1".to_string(),
-            permissions: permissions
-                .iter()
-                .map(|permission| permission.to_string())
-                .collect(),
-            tenant: None,
-            metadata: Some(json!({ "tenant": "acme" })),
-        }
+        AuthenticatedUser::new("user-1")
+            .with_permissions(permissions.iter().map(|permission| permission.to_string()))
+            .with_metadata(json!({ "tenant": "acme" }))
+    }
+
+    #[test]
+    fn a_new_user_is_granted_nothing_that_is_not_set() {
+        let user = AuthenticatedUser::new("alice");
+        assert_eq!(user.user_id, "alice");
+        assert!(user.permissions.is_empty());
+        assert!(user.tenant.is_none() && user.metadata.is_none());
+
+        let tenant = TenantId::new("acme").unwrap();
+        let user = user
+            .with_permissions(["read", "read", "write"])
+            .with_permissions(["read"])
+            .with_tenant(tenant.clone())
+            .with_metadata(serde_json::json!({ "plan": "free" }));
+        assert_eq!(user.permissions, HashSet::from(["read".to_string()]));
+        assert_eq!(user.tenant, Some(tenant));
+        assert!(user.metadata.is_some());
+        assert!(user.with_tenant(None).tenant.is_none());
     }
 
     #[test]

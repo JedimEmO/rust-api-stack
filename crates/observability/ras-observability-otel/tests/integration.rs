@@ -103,14 +103,8 @@ async fn get_profile(
     let context = RequestContext::rest("GET", "/api/profile");
 
     // Simulate authenticated user
-    let user = AuthenticatedUser {
-        user_id: "auth-user-456".to_string(),
-        permissions: vec!["read_profile".to_string(), "write_profile".to_string()]
-            .into_iter()
-            .collect(),
-        tenant: None,
-        metadata: None,
-    };
+    let user =
+        AuthenticatedUser::new("auth-user-456").with_permissions(["read_profile", "write_profile"]);
 
     // Track with authenticated user
     state
@@ -376,12 +370,8 @@ async fn test_high_cardinality_protection() {
         let mut headers = HeaderMap::new();
         headers.insert("x-request-id", format!("req-{}", i).parse().unwrap());
 
-        let user = AuthenticatedUser {
-            user_id: format!("user-{}", i),
-            permissions: vec![format!("perm-{}", i % 10)].into_iter().collect(),
-            tenant: None,
-            metadata: None,
-        };
+        let user = AuthenticatedUser::new(format!("user-{}", i))
+            .with_permissions([format!("perm-{}", i % 10)]);
 
         usage_tracker
             .track_request(&headers, Some(&user), &context)

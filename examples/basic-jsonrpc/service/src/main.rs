@@ -26,23 +26,13 @@ impl AuthProvider for MyAuthProvider {
                 let mut permissions = HashSet::new();
                 permissions.insert("user".to_string());
 
-                Ok(AuthenticatedUser {
-                    user_id: "user123".to_string(),
-                    permissions,
-                    tenant: None,
-                    metadata: None,
-                })
+                Ok(AuthenticatedUser::new("user123").with_permissions(permissions))
             } else if token == "admin_token" {
                 let mut permissions = HashSet::new();
                 permissions.insert("user".to_string());
                 permissions.insert("admin".to_string());
 
-                Ok(AuthenticatedUser {
-                    user_id: "admin123".to_string(),
-                    permissions,
-                    tenant: None,
-                    metadata: None,
-                })
+                Ok(AuthenticatedUser::new("admin123").with_permissions(permissions))
             } else {
                 Err(ras_jsonrpc_core::AuthError::InvalidToken)
             }
@@ -396,15 +386,11 @@ mod tests {
     }
 
     fn auth_user(user_id: &str, permissions: &[&str]) -> AuthenticatedUser {
-        AuthenticatedUser {
-            user_id: user_id.to_string(),
-            permissions: permissions
+        AuthenticatedUser::new(user_id).with_permissions(
+            permissions
                 .iter()
-                .map(|permission| (*permission).to_string())
-                .collect(),
-            tenant: None,
-            metadata: None,
-        }
+                .map(|permission| (*permission).to_string()),
+        )
     }
 
     #[tokio::test]

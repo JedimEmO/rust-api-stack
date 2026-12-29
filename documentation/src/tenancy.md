@@ -170,7 +170,7 @@ Whoever holds a user's token can call it as well, and enter every tenant that us
 Ask for the password again there, or refuse a session that already has a tenant, when that is too far.
 
 With another token issuer, set the field in your own `AuthProvider`:
-`AuthenticatedUser { tenant: Some(TenantId::new(claim)?), .. }`.
+`AuthenticatedUser::new(user_id).with_tenant(TenantId::new(claim)?)`.
 `TenantId::new` refuses an empty string, which would match every row whose tenant was never filled in.
 
 ## Permissions stay in their tenant

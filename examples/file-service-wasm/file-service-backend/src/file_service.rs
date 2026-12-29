@@ -209,16 +209,11 @@ mod tests {
     use axum::http::{HeaderMap, StatusCode, header};
     use ras_auth_core::AuthenticatedUser;
     use ras_file_core::DownloadBody;
-    use std::collections::HashSet;
+
     use tempfile::TempDir;
 
     fn test_user() -> AuthenticatedUser {
-        AuthenticatedUser {
-            user_id: "testuser".to_string(),
-            permissions: HashSet::from(["user".to_string()]),
-            tenant: None,
-            metadata: None,
-        }
+        AuthenticatedUser::new("testuser").with_permissions(["user"])
     }
 
     fn test_service(temp_dir: &TempDir) -> FileServiceImpl {

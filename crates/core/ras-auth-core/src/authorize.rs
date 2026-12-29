@@ -212,7 +212,6 @@ where
 mod tests {
     use super::*;
     use crate::AuthFuture;
-    use std::collections::HashSet;
 
     struct StaticProvider;
 
@@ -229,12 +228,7 @@ mod tests {
     }
 
     fn user(perms: &[&str]) -> AuthenticatedUser {
-        AuthenticatedUser {
-            user_id: "u".into(),
-            permissions: perms.iter().map(|p| p.to_string()).collect::<HashSet<_>>(),
-            tenant: None,
-            metadata: None,
-        }
+        AuthenticatedUser::new("u").with_permissions(perms.iter().map(|p| p.to_string()))
     }
 
     fn groups(groups: &[&[&str]]) -> Vec<Vec<String>> {
@@ -409,12 +403,7 @@ mod tests {
         ) -> AuthFuture<'a> {
             Box::pin(async move {
                 match extensions.get::<Peer>() {
-                    Some(Peer(peer)) if token == "good" => Ok(AuthenticatedUser {
-                        user_id: (*peer).to_string(),
-                        permissions: HashSet::new(),
-                        tenant: None,
-                        metadata: None,
-                    }),
+                    Some(Peer(peer)) if token == "good" => Ok(AuthenticatedUser::new(*peer)),
                     _ => Err(AuthError::InvalidToken),
                 }
             })

@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use anyhow::Result;
 use axum::Router;
 use ras_jsonrpc_core::{AuthError, AuthFuture, AuthProvider, AuthenticatedUser};
@@ -200,15 +198,8 @@ impl AuthProvider for FixtureAuthProvider {
                 _ => return Err(AuthError::InvalidToken),
             };
 
-            Ok(AuthenticatedUser {
-                user_id: user_id.to_string(),
-                permissions: permissions
-                    .into_iter()
-                    .map(str::to_string)
-                    .collect::<HashSet<_>>(),
-                tenant: None,
-                metadata: None,
-            })
+            Ok(AuthenticatedUser::new(user_id)
+                .with_permissions(permissions.into_iter().map(str::to_string)))
         })
     }
 }

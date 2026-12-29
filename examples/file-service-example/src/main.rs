@@ -2,7 +2,6 @@ use ras_auth_core::{AuthError, AuthFuture, AuthProvider, AuthenticatedUser};
 use ras_file_core::{DownloadResponse, FileRequestContext, JsonResponse};
 use ras_file_macro::file_service;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
@@ -62,22 +61,10 @@ impl AuthProvider for DemoAuthProvider {
     fn authenticate(&self, token: String) -> AuthFuture<'_> {
         Box::pin(async move {
             match token.as_str() {
-                "user-token" => Ok(AuthenticatedUser {
-                    user_id: "user-123".to_string(),
-                    permissions: vec!["upload".to_string()]
-                        .into_iter()
-                        .collect::<HashSet<_>>(),
-                    tenant: None,
-                    metadata: None,
-                }),
-                "admin-token" => Ok(AuthenticatedUser {
-                    user_id: "admin-456".to_string(),
-                    permissions: vec!["upload".to_string(), "admin".to_string()]
-                        .into_iter()
-                        .collect::<HashSet<_>>(),
-                    tenant: None,
-                    metadata: None,
-                }),
+                "user-token" => Ok(AuthenticatedUser::new("user-123").with_permissions(["upload"])),
+                "admin-token" => {
+                    Ok(AuthenticatedUser::new("admin-456").with_permissions(["upload", "admin"]))
+                }
                 _ => Err(AuthError::InvalidToken),
             }
         })
@@ -252,15 +239,11 @@ mod tests {
     use ras_file_core::DownloadBody;
 
     fn test_user(user_id: &str, permissions: &[&str]) -> AuthenticatedUser {
-        AuthenticatedUser {
-            user_id: user_id.to_string(),
-            permissions: permissions
+        AuthenticatedUser::new(user_id).with_permissions(
+            permissions
                 .iter()
-                .map(|permission| (*permission).to_string())
-                .collect(),
-            tenant: None,
-            metadata: None,
-        }
+                .map(|permission| (*permission).to_string()),
+        )
     }
 
     fn test_server() -> TestServer {

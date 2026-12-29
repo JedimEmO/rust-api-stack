@@ -22,7 +22,6 @@ and before the handler.
 
 ```rust,ignore
 use ras_auth_core::{AuthError, AuthFuture, AuthProvider, AuthenticatedUser};
-use std::collections::HashSet;
 
 #[derive(Clone)]
 pub struct AppAuthProvider {
@@ -38,12 +37,7 @@ impl AuthProvider for AppAuthProvider {
                 .await
                 .map_err(|_| AuthError::InvalidToken)?;
 
-            Ok(AuthenticatedUser {
-                user_id: session.user_id,
-                permissions: session.permissions.into_iter().collect::<HashSet<_>>(),
-                tenant: None,
-                metadata: None,
-            })
+            Ok(AuthenticatedUser::new(session.user_id).with_permissions(session.permissions))
         })
     }
 }

@@ -17,7 +17,6 @@ use ras_jsonrpc_bidirectional_types::{
 };
 use ras_jsonrpc_types::{JsonRpcRequest, JsonRpcResponse};
 use std::{
-    collections::HashSet,
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -31,12 +30,7 @@ use tokio_tungstenite::{
 };
 
 fn user() -> AuthenticatedUser {
-    AuthenticatedUser {
-        user_id: "victim".into(),
-        permissions: HashSet::from(["private:read".into()]),
-        tenant: None,
-        metadata: None,
-    }
+    AuthenticatedUser::new("victim").with_permissions(["private:read"])
 }
 
 struct Allow;
@@ -252,12 +246,7 @@ struct MovingTenant(AtomicUsize);
 impl AuthProvider for MovingTenant {
     fn authenticate(&self, _: String) -> AuthFuture<'_> {
         let tenant = format!("t{}", self.0.fetch_add(1, Ordering::SeqCst));
-        Box::pin(async move {
-            Ok(AuthenticatedUser {
-                tenant: Some(TenantId::new(tenant).unwrap()),
-                ..user()
-            })
-        })
+        Box::pin(async move { Ok(user().with_tenant(TenantId::new(tenant).unwrap())) })
     }
 }
 

@@ -181,12 +181,7 @@ mod tests {
         fn authenticate(&self, _token: String) -> AuthFuture<'_> {
             let permissions = self.permissions.clone();
             Box::pin(async move {
-                Ok(AuthenticatedUser {
-                    user_id: "test_user".to_string(),
-                    permissions,
-                    tenant: None,
-                    metadata: None,
-                })
+                Ok(AuthenticatedUser::new("test_user").with_permissions(permissions))
             })
         }
     }

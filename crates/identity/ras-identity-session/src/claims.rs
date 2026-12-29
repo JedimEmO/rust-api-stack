@@ -36,15 +36,14 @@ impl TryFrom<JwtClaims> for AuthenticatedUser {
     /// The user the verified claims describe. An empty tenant makes the token invalid, rather than
     /// a session without a tenant.
     fn try_from(claims: JwtClaims) -> Result<Self, AuthError> {
-        Ok(Self {
-            user_id: claims.sub,
-            permissions: claims.permissions,
-            tenant: claims
-                .tenant
-                .map(TenantId::new)
-                .transpose()
-                .map_err(|_| AuthError::InvalidToken)?,
-            metadata: claims.metadata,
-        })
+        let tenant = claims
+            .tenant
+            .map(TenantId::new)
+            .transpose()
+            .map_err(|_| AuthError::InvalidToken)?;
+        Ok(Self::new(claims.sub)
+            .with_permissions(claims.permissions)
+            .with_tenant(tenant)
+            .with_metadata(claims.metadata))
     }
 }

@@ -45,7 +45,7 @@ The generated server hands the credential to an `AuthProvider`.
 
 ```rust
 use ras_jsonrpc_core::{AuthError, AuthFuture, AuthProvider, AuthenticatedUser};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 struct StaticTokenAuthProvider {
     users_by_token: HashMap<String, AuthenticatedUser>,
@@ -65,12 +65,7 @@ impl AuthProvider for StaticTokenAuthProvider {
 let mut users_by_token = HashMap::new();
 users_by_token.insert(
     "admin-token".to_string(),
-    AuthenticatedUser {
-        user_id: "admin-user".to_string(),
-        permissions: HashSet::from(["admin".to_string(), "user".to_string()]),
-        tenant: None,
-        metadata: None,
-    },
+    AuthenticatedUser::new("admin-user").with_permissions(["admin", "user"]),
 );
 
 let auth_provider = StaticTokenAuthProvider { users_by_token };

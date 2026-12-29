@@ -1,7 +1,7 @@
 //! Over WebSocket, as over HTTP, a handler's error reaches the client only when
 //! it returns a `PublicRpcError` directly, with a code it is allowed to use.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::future;
 use std::sync::Arc;
 
@@ -110,12 +110,7 @@ impl WebSocketIo for InMemorySocket {
 }
 
 fn user() -> AuthenticatedUser {
-    AuthenticatedUser {
-        user_id: "u1".into(),
-        permissions: HashSet::from(["user".to_string()]),
-        tenant: None,
-        metadata: None,
-    }
+    AuthenticatedUser::new("u1").with_permissions(["user"])
 }
 
 /// Runs one request through the generated handler and the server's message

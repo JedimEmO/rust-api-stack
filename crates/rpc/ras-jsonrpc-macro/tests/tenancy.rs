@@ -235,12 +235,9 @@ impl AuthProvider for Tokens {
                 None => (&*token, None),
             };
             let permission = if user == "guest" { "none" } else { "member" };
-            Ok(AuthenticatedUser {
-                user_id: user.to_string(),
-                permissions: [permission.to_string()].into(),
-                tenant,
-                metadata: None,
-            })
+            Ok(AuthenticatedUser::new(user)
+                .with_permissions([permission])
+                .with_tenant(tenant))
         })
     }
 }
