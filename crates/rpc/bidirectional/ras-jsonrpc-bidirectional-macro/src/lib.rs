@@ -1,10 +1,15 @@
-//! The `jsonrpc_bidirectional_service!` macro: a JSON-RPC API over one WebSocket, with calls in
-//! both directions and notifications from the server.
+//! The `jsonrpc_bidirectional_service!` macro: a JSON-RPC API over one WebSocket, with
+//! notifications from the server.
+//!
+//! **Deprecated.** Use the [`channel_service!`] macro of `ras-channel-macro` for typed messages over
+//! a WebSocket.
+//!
+//! [`channel_service!`]: https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/macros/channel-service.md
 //!
 //! Put the macro in a shared API crate. From one definition it generates the server side (a
 //! `<Name>Service` trait to implement, a `<Name>Handler` that dispatches to it and checks auth,
 //! a `<Name>Builder` that produces an Axum-ready WebSocket service, and a `<Name>ClientHandle`
-//! for notifying or calling one client) and the client side (a typed `<Name>Client` with
+//! for notifying one client) and the client side (a typed `<Name>Client` with
 //! `on_<name>` handler registration, and a `<Name>ClientBuilder`).
 //!
 //! The generated server code runs on `ras-jsonrpc-bidirectional-server` and the client code on
@@ -56,9 +61,7 @@ mod tests;
 ///     server_to_client: [
 ///         message_received(MessageReceived),
 ///     ],
-///     server_to_client_calls: [
-///         confirm_leave(ConfirmLeave) -> bool,
-///     ]
+///     server_to_client_calls: []
 /// });
 /// ```
 ///
@@ -68,9 +71,7 @@ mod tests;
 /// `WITH_PERMISSIONS` requires a user holding every permission of at least one `|`-separated
 /// group; `WITH_PERMISSIONS([])` admits any authenticated user.
 ///
-/// `server_to_client_calls` entries need no auth requirement, since the server makes the call.
-/// `UNAUTHORIZED` is accepted there and means the same as no keyword; `OPTIONAL_AUTH` and
-/// `WITH_PERMISSIONS` are compile errors.
+/// Leave `server_to_client_calls` empty.
 ///
 /// An optional `resources: { room(id: String): [read, write] }` field before `client_to_server`
 /// declares what the server asks the service about before a handler runs. Each `client_to_server`
@@ -89,6 +90,10 @@ mod tests;
 /// `Debug` on request and response types, and `Debug + Clone` on notification types.
 ///
 /// See the crate documentation for Cargo features and the guide for the generated items.
+#[deprecated(
+    since = "0.5.0",
+    note = "use `channel_service!` from `ras-channel-macro`; its guide describes the move"
+)]
 #[proc_macro]
 pub fn jsonrpc_bidirectional_service(input: TokenStream) -> TokenStream {
     let service_definition = parse_macro_input!(input as BidirectionalServiceDefinition);

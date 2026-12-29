@@ -1,5 +1,6 @@
 //! Criterion bench measuring generated service dispatch through the in-memory
 //! WebSocket message loop.
+#![allow(deprecated)]
 
 use std::collections::VecDeque;
 use std::sync::Arc;

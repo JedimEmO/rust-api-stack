@@ -215,8 +215,8 @@ let app = axum::Router::new()
     .merge(attachment_routes);
 ```
 
-For the WebSocket service, mount the generated service on an Axum route,
-as the [bidirectional macro guide](../macros/bidirectional-jsonrpc-service.md) shows.
+The activity channel is a router too, from `ActivityBuilder`.
+The [channel guide](../macros/channel-service.md#implementing-the-server) shows how to implement and mount it.
 
 ## Generate the specs during the build
 

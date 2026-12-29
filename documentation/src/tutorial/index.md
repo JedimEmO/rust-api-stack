@@ -55,7 +55,7 @@ and its `reqwest` feature also emits the default `build()` constructor.
 
 By the end of the tutorial you will have:
 
-- a typed API crate with REST, file, and optional WebSocket contracts;
+- a typed API crate with REST, file, and channel contracts;
 - explicit permission requirements in the API definitions;
 - an Axum server that implements generated traits;
 - generated OpenAPI documents with request examples, and generated Rust clients;
@@ -64,7 +64,7 @@ By the end of the tutorial you will have:
 - a strategy for evolving the API without silently breaking clients.
 
 The tutorial uses REST for the project and task workflows,
-a file service for attachments, and bidirectional JSON-RPC for live notifications.
+a file service for attachments, and a channel for live notifications.
 If your application is more command-oriented, the same structure works with
 [`jsonrpc_service!`](../macros/jsonrpc-service.md) instead of
 [`rest_service!`](../macros/rest-service.md).

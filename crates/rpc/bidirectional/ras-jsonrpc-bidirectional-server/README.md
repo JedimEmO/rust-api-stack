@@ -1,8 +1,12 @@
 # ras-jsonrpc-bidirectional-server
 
+> **Deprecated.** Use [`channel_service!`](../../../../documentation/src/macros/channel-service.md) for typed messages over a WebSocket.
+> It checks every message like a REST endpoint checks a request, and the handler owns the conversation.
+> This crate gets security fixes only.
+
 The Axum WebSocket server for bidirectional JSON-RPC:
 the client calls methods on the server,
-and the server sends notifications and calls back over the same socket.
+and the server sends notifications over the same socket.
 
 It authenticates the connection during the upgrade,
 dispatches JSON-RPC requests to a handler,
@@ -115,6 +119,9 @@ To share the connection manager with the rest of the application,
 for example to broadcast from a background task,
 create it first and finish with `.build_with_manager(manager)` instead of the second `build()`.
 
+`caller_limits` sets how many connections one user, and all anonymous callers together, may hold.
+The defaults are 32 and 5000; a caller over the limit gets status 429.
+
 The defaults for message size, subscriptions, keepalive, credential re-validation
 and connection count are listed in the guide under
 [Connection security defaults](../../../../documentation/src/macros/bidirectional-jsonrpc-service.md#connection-security-defaults).
@@ -135,8 +142,11 @@ With `require_auth(true)`, the default, a missing token or one the auth provider
 With `require_auth(false)`, both connect anonymously.
 Tokens in the URL query string are never read.
 
+The provider's `authenticate_request` receives the extensions of the upgrade request,
+so it can read what an axum layer attached, such as the identity of a client certificate.
+
 While the connection is open,
-the server re-runs the auth provider on the same token every 30 seconds by default,
+the server re-runs the auth provider on the same token and extensions every 30 seconds by default,
 and closes the socket when it fails.
 An anonymous connection has no token to re-run.
 

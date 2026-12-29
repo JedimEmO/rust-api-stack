@@ -21,7 +21,8 @@
 - [`jsonrpc_service!`](macros/jsonrpc-service.md)
 - [`rest_service!`](macros/rest-service.md)
 - [`file_service!`](macros/file-service.md)
-- [`jsonrpc_bidirectional_service!`](macros/bidirectional-jsonrpc-service.md)
+- [`channel_service!`](macros/channel-service.md)
+- [`jsonrpc_bidirectional_service!` (deprecated)](macros/bidirectional-jsonrpc-service.md)
 
 # Integration topics
 

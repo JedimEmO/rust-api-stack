@@ -220,40 +220,19 @@ Give those tokens a short `jwt_ttl`, or join the membership into the query as ab
 
 ## WebSockets
 
-A server keeps the connections of all tenants in one `ConnectionManager`,
-and a broadcast is a query without a `WHERE` just as easily.
-In a service with `tenancy: required`, every method and callback receives a manager limited to its connection's tenant.
-Connections of other tenants do not exist there: a lookup does not find them and a broadcast does not reach them.
+A channel in a service with `tenancy: required` opens only for a session with a tenant,
+and its handler receives that tenant.
+The server checks the session again while the channel is open,
+and closes it when the session belongs to another tenant.
 
-Topics are kept apart too.
-`room:1` of one tenant is not `room:1` of another, although both clients use that name.
-`authorize_subscribe` receives the user and the tenant, and is only asked for a session that has one:
-
-```rust,ignore
-async fn authorize_subscribe(
-    &self,
-    _client_id: ConnectionId,
-    _connection_manager: &dyn ConnectionManager,
-    user: &AuthenticatedUser,
-    tenant: &TenantId,
-    topic: &str,
-) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-    // ...
-}
-```
-
-Code outside a handler, such as a background job, builds the same view around the server's manager:
+What it cannot check is where a message goes.
+A handler that keeps the members of a room in a map answers across tenants
+as easily as a query without a `WHERE`.
+Put the tenant in the key:
 
 ```rust,ignore
-let connections = TenantConnectionManager::new(manager.as_ref(), Some(&tenant));
-connections.broadcast_to_topic("room:1", message).await?;
+let room = self.rooms.entry((tenant.clone(), room_id));
 ```
-
-A broadcast to a topic on the server's own manager reaches nobody in such a service.
-`broadcast_to_permission` on it leaves out every session with a tenant.
-`broadcast_to_authenticated` on it reaches all tenants, and so do the handler's `get_client` and `get_all_clients`.
-
-A connection whose token turns out to belong to another tenant on re-validation is closed.
 
 ## Reviewing the exemptions
 

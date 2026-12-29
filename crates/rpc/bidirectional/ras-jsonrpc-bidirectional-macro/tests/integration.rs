@@ -1,4 +1,5 @@
 //! Integration tests for the bidirectional macro
+#![allow(deprecated)]
 
 use ras_jsonrpc_bidirectional_macro::jsonrpc_bidirectional_service;
 use serde::{Deserialize, Serialize};

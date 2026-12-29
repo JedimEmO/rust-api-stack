@@ -2,6 +2,7 @@
 //!
 //! These tests avoid binding sockets by exercising the generated service handler
 //! through the server message loop using an in-memory WebSocket adapter.
+#![allow(deprecated)]
 
 use std::collections::VecDeque;
 use std::future;

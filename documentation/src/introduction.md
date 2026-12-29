@@ -11,7 +11,7 @@ There is one macro per kind of API:
 - `jsonrpc_service!` for JSON-RPC over HTTP.
 - `rest_service!` for conventional JSON REST APIs.
 - `file_service!` for streaming uploads and downloads.
-- `jsonrpc_bidirectional_service!` for typed JSON-RPC in both directions over a WebSocket.
+- `channel_service!` for typed messages in both directions over a WebSocket.
 
 They share one workflow.
 Define the wire contract, implement the generated trait,
@@ -24,5 +24,5 @@ The macro guides are the reference for each macro's syntax and options.
 
 The repository has runnable
 [examples](https://github.com/JedimEmO/rust-api-stack/tree/master/examples)
-for JSON-RPC, REST, file services, OAuth2, a bidirectional chat,
+for JSON-RPC, REST, file services, OAuth2, a chat,
 and browser clients in TypeScript and Rust/WASM.

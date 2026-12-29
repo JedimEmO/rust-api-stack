@@ -1,8 +1,12 @@
 //! A WebSocket client for bidirectional JSON-RPC, for native targets and for the browser.
 //!
+//! **Deprecated.** Use `ras-channel-core`, through the [`channel_service!`] macro.
+//!
+//! [`channel_service!`]: https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/macros/channel-service.md
+//!
 //! [`Client`] calls methods on the server ([`Client::call`], [`Client::notify`]), receives the
-//! server's notifications ([`Client::on_notification`]), answers calls the server makes to it
-//! ([`Client::on_rpc_request`]) and subscribes to topic broadcasts ([`Client::subscribe`]).
+//! server's notifications ([`Client::on_notification`]) and subscribes to topic broadcasts
+//! ([`Client::subscribe`]).
 //! Build one with [`ClientBuilder`]. It does not reconnect on its own; [`ReconnectConfig`] helps
 //! a caller-managed retry loop with backoff.
 //!

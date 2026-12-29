@@ -10,7 +10,7 @@ and the code that issues tokens has to spell the same permission strings.
 Copying the strings by hand lets them drift from the service.
 
 With the `permissions` feature of `ras-rest-macro`, `ras-jsonrpc-macro`, `ras-file-macro`
-or `ras-jsonrpc-bidirectional-macro`, each service definition also generates:
+or `ras-channel-macro`, each service definition also generates:
 
 - a `generate_<service>_permission_manifest()` function that returns a `ServicePermissions`,
 - a `<service>_permissions` module with one `PermissionRef` constant per permission string,

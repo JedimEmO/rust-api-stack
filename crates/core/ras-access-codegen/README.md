@@ -2,13 +2,13 @@
 
 The `resources`, `access` and `tenancy` syntax of the Rust API Stack service macros, and the code generated for it.
 
-This crate is an implementation detail of `ras-rest-macro`, `ras-file-macro`, `ras-jsonrpc-macro`
-and `ras-jsonrpc-bidirectional-macro`.
+This crate is an implementation detail of `ras-rest-macro`, `ras-file-macro`, `ras-jsonrpc-macro`,
+`ras-channel-macro` and the deprecated `ras-jsonrpc-bidirectional-macro`.
 You do not depend on it yourself; its API follows the needs of those macros.
 
 A permission says what kind of thing a caller may do.
 It does not say which task, document or room they may do it to.
-A service definition declares that second check, and the four macros must enforce it alike.
+A service definition declares that second check, and the macros must enforce it alike.
 Keeping the grammar, the validation and the generated check in one crate is what makes them alike.
 
 The [resource access guide](https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/resource-access.md)

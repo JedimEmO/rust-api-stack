@@ -85,7 +85,7 @@ There is one macro for each kind of API:
 | `jsonrpc_service!` | `ras-jsonrpc-macro` | JSON-RPC over HTTP, with OpenRPC output and an API explorer |
 | `rest_service!` | `ras-rest-macro` | JSON REST APIs, with OpenAPI output and an API explorer |
 | `file_service!` | `ras-file-macro` | Streaming multipart uploads and downloads, with OpenAPI output |
-| `jsonrpc_bidirectional_service!` | `ras-jsonrpc-bidirectional-macro` | JSON-RPC in both directions over a WebSocket |
+| `channel_service!` | `ras-channel-macro` | Typed messages in both directions over a WebSocket, each with its own check |
 
 All four share one auth syntax: `UNAUTHORIZED`, `OPTIONAL_AUTH` and `WITH_PERMISSIONS([...])`.
 The JSON-RPC and REST macros also accept typed request and response examples,
@@ -134,7 +134,8 @@ The crates need Rust 1.95 or newer.
 | `ras-version-core` | Traits for migrating versioned request and response shapes |
 | `ras-jsonrpc-core`, `ras-jsonrpc-types` | Runtime support and protocol types for `jsonrpc_service!` |
 | `ras-rest-core`, `ras-file-core` | Runtime types for `rest_service!` and `file_service!` |
-| `ras-jsonrpc-bidirectional-server`, `-client`, `-types` | WebSocket runtime for `jsonrpc_bidirectional_service!`; the client runs natively and in WASM |
+| `ras-channel-core` | Runtime for `channel_service!`: the axum server, and a client that runs natively and in WASM |
+| `ras-jsonrpc-bidirectional-macro`, `-server`, `-client`, `-types` | Deprecated: JSON-RPC over a WebSocket. Use `channel_service!` |
 | `ras-openrpc-types` | Rust types for the OpenRPC 1.3.2 specification |
 | `ras-permission-manifest` | A machine-readable list of the permissions each service requires |
 | `ras-access-codegen` | The `resources`, `access` and `tenancy` syntax shared by the service macros; not used directly |
@@ -160,7 +161,7 @@ The other examples:
 | --- | --- |
 | [`basic-jsonrpc`](examples/basic-jsonrpc/) | JSON-RPC task service with a demo sign-in, permission checks and OpenTelemetry metrics |
 | [`oauth2-demo`](examples/oauth2-demo/) | OAuth2 sign-in with PKCE, JWT sessions and role-based permissions |
-| [`bidirectional-chat`](examples/bidirectional-chat/) | WebSocket chat server with a terminal client and persistence |
+| [`bidirectional-chat`](examples/bidirectional-chat/) | Chat over a WebSocket channel and REST, with a terminal client and persistence |
 | [`file-service-example`](examples/file-service-example/) | File uploads and downloads with streaming and auth |
 | [`file-service-wasm`](examples/file-service-wasm/) | File service OpenAPI output and a TypeScript client generated from it |
 | [`multi-tenant`](examples/multi-tenant/) | Two tenants on one server, with sessions limited to a tenant |
@@ -178,7 +179,7 @@ Its source is in [`documentation/src`](documentation/src/SUMMARY.md). Good place
 - [Build a typed workspace app](documentation/src/tutorial/index.md), a tutorial from contract to clients and tests
 - [Why typed service definitions](documentation/src/why-typed-service-definitions.md)
 - [Auth in the API contract](documentation/src/auth-in-api-contract.md)
-- The macro guides for [`jsonrpc_service!`](documentation/src/macros/jsonrpc-service.md), [`rest_service!`](documentation/src/macros/rest-service.md), [`file_service!`](documentation/src/macros/file-service.md) and [`jsonrpc_bidirectional_service!`](documentation/src/macros/bidirectional-jsonrpc-service.md)
+- The macro guides for [`jsonrpc_service!`](documentation/src/macros/jsonrpc-service.md), [`rest_service!`](documentation/src/macros/rest-service.md), [`file_service!`](documentation/src/macros/file-service.md) and [`channel_service!`](documentation/src/macros/channel-service.md)
 - [Identity and sessions](documentation/src/identity-and-sessions.md) and [Observability](documentation/src/observability.md)
 
 Each crate's README covers its own API.

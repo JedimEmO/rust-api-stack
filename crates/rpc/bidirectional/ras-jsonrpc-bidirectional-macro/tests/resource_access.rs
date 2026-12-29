@@ -1,5 +1,6 @@
 //! The access check of `jsonrpc_bidirectional_service!` runs before the handler, and nothing but
 //! an `Ok` from the service lets a call through.
+#![allow(deprecated)]
 
 use async_trait::async_trait;
 use ras_auth_core::{AccessError, AccessResult, AuthenticatedUser, Caller};

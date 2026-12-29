@@ -17,7 +17,8 @@ edition = "2024"
 [dependencies]
 ras-rest-macro = { version = "0.5.0", default-features = false }
 ras-file-macro = { version = "0.4.0", default-features = false }
-ras-jsonrpc-bidirectional-macro = { version = "0.5.0", default-features = false }
+ras-channel-core = "0.1.0"
+ras-channel-macro = { version = "0.1.0", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 schemars = { version = "1.2", optional = true }
@@ -28,35 +29,31 @@ ras-transport-core = { version = "0.2.0", optional = true }
 ras-auth-core = { version = "0.4.0", optional = true }
 ras-rest-core = { version = "0.3.0", optional = true }
 ras-file-core = { version = "0.3.0", optional = true }
-ras-jsonrpc-bidirectional-server = { version = "0.6.0", optional = true }
-ras-jsonrpc-bidirectional-client = { version = "0.6.0", optional = true }
 axum = { version = "0.8", features = ["multipart"], optional = true }
 axum-extra = { version = "0.10", features = ["query"], optional = true }
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-ras-jsonrpc-bidirectional-client = { version = "0.6.0", default-features = false, features = ["wasm"], optional = true }
 
 [features]
 default = []
 server = [
     "ras-rest-macro/server",
     "ras-file-macro/server",
-    "ras-jsonrpc-bidirectional-macro/server",
+    "ras-channel-macro/server",
+    "ras-channel-core/server",
     "dep:schemars",
     "dep:async-trait",
     "dep:ras-auth-core",
     "dep:ras-rest-core",
     "dep:ras-file-core",
-    "dep:ras-jsonrpc-bidirectional-server",
     "dep:axum",
     "dep:axum-extra",
 ]
 client = [
     "ras-rest-macro/reqwest",
     "ras-file-macro/reqwest",
-    "ras-jsonrpc-bidirectional-macro/client",
+    "ras-channel-macro/client",
+    "ras-channel-core/client",
+    "ras-channel-core/rustls",
     "ras-transport-core/reqwest",
-    "dep:ras-jsonrpc-bidirectional-client",
 ]
 fs = ["ras-file-macro/fs", "ras-transport-core/fs"]
 ```
@@ -65,10 +62,9 @@ Server crates enable `workspace-api/server`,
 and Rust or WASM clients enable `workspace-api/client`.
 The macro crates' features decide which code is generated;
 the API crate's features are a convenient way to select them from downstream crates.
-Notice that the bidirectional client appears twice:
-the native WebSocket client by default, and its `wasm` feature in browser builds.
-The bidirectional code reaches its other dependencies through the server and client crates,
-so neither side needs more than those two.
+The channel code reaches its other dependencies through `ras-channel-core`,
+which picks the browser's WebSocket in a WASM build.
+Its `rustls` feature is for `wss://` in a native client.
 
 Enable `workspace-api/fs` for the native file-client helpers that stream upload
 parts from disk.
@@ -181,28 +177,32 @@ file_service!({
 ## Activity notifications
 
 `activity.rs` defines the live notifications.
-The server sends typed events, and the client registers typed handlers for them:
+The channel only sends, so it has no `receive`:
 
 ```rust,ignore
-use ras_jsonrpc_bidirectional_macro::jsonrpc_bidirectional_service;
+use ras_channel_macro::channel_service;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TaskChanged {
-    pub task_id: String,
-    pub project_id: String,
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ActivityEvent {
+    TaskChanged { task_id: String },
 }
 
-jsonrpc_bidirectional_service!({
-    service_name: ActivityService,
-    client_to_server: [
-        WITH_PERMISSIONS(["project:read"]) subscribe_project(String) -> (),
+channel_service!({
+    service_name: Activity,
+    base_path: "/api/v1",
+    resources: {
+        /// A project, visible to its members.
+        project(project_id: String): [read],
+    },
+    channels: [
+        /// What happens in a project.
+        WITH_PERMISSIONS(["project:read"]) activity: projects/{project_id: String}/activity {
+            access: project.read(project_id),
+            send: ActivityEvent,
+        },
     ],
-    server_to_client: [
-        task_changed(TaskChanged),
-    ],
-    server_to_client_calls: [
-    ]
 });
 ```
 

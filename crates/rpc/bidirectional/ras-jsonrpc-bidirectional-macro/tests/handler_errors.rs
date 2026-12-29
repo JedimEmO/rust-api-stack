@@ -1,5 +1,6 @@
 //! Over WebSocket, as over HTTP, a handler's error reaches the client only when
 //! it returns a `PublicRpcError` directly, with a code it is allowed to use.
+#![allow(deprecated)]
 
 use std::collections::VecDeque;
 use std::future;

@@ -137,9 +137,6 @@ and it reads the whole response body before returning.
 Per-request timeouts are not applied on `wasm32`.
 `MultipartBuilder::file_path` and `stream_part` are native only.
 
-The `WebSocketTransport` trait in `ras-jsonrpc-bidirectional-client`
-follows the same pattern for WebSocket connections.
-
 ```toml
 [dependencies]
 ras-transport-core = { version = "0.2", features = ["reqwest"] }

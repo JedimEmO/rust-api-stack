@@ -1,5 +1,9 @@
 # ras-jsonrpc-bidirectional-types
 
+> **Deprecated.** Use [`channel_service!`](../../../../documentation/src/macros/channel-service.md) for typed messages over a WebSocket.
+> It checks every message like a REST endpoint checks a request, and the handler owns the conversation.
+> This crate gets security fixes only.
+
 The types shared by the bidirectional JSON-RPC server and client:
 the WebSocket message format, connection identity, and the connection manager trait.
 

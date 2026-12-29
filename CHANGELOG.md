@@ -8,6 +8,13 @@ Each crate has its own version;
 
 ### Added
 
+- `ras-channel-macro` 0.1.0 and `ras-channel-core` 0.1.0, two crates:
+  `channel_service!` defines typed messages over a WebSocket.
+  Opening a channel is checked like a REST request, and each message has its own permissions and resource check.
+  Both are repeated while the channel is open.
+  See the [guide](documentation/src/macros/channel-service.md).
+- `ras-jsonrpc-bidirectional-server` 0.6.0: `CallerLimits`, and `caller_limits` on the generated builder.
+- `ras-permission-manifest` 0.2.0: `TransportKind::Channel`, `OperationKind::Channel`, `OperationKind::ChannelMessage` and `WireTarget::Channel`.
 - `ras-rest-macro` 0.5.0, `ras-file-macro` 0.4.0, `ras-jsonrpc-macro` 0.5.0, `ras-jsonrpc-bidirectional-macro` 0.5.0:
   the service field `resources` and the operation option `access` declare which resource an operation is about.
   The generated server calls the service's `authorize_<resource>` method after the permission check and before the handler,
@@ -44,7 +51,13 @@ Each crate has its own version;
 - `ras-jsonrpc-bidirectional-server` 0.6.0: `ServerError::ResourceNotFound`.
 - `ras-permission-manifest` 0.2.0: `AccessInfo`, and `PermissionManifest::unchecked_operations`,
   which lists the operations the generated server checks no resource for.
-- `ras-access-codegen` 0.1.0, a crate: the syntax and generated check the four macros share. It is not used directly.
+- `ras-access-codegen` 0.1.0, a crate: the syntax and generated check the service macros share. It is not used directly.
+
+### Deprecated
+
+- `jsonrpc_bidirectional_service!` and the `ras-jsonrpc-bidirectional-*` crates. They get security fixes only.
+  Use `channel_service!`; its guide has a table for
+  [moving over](documentation/src/macros/channel-service.md#moving-from-jsonrpc_bidirectional_service).
 
 ### Changed
 
@@ -71,10 +84,21 @@ Each crate has its own version;
 - `ras-rest-macro` 0.5.0: a request that a version migration refuses is answered with `Invalid request`.
   The text of the migration error is logged instead of sent.
 - `ras-jsonrpc-macro` 0.5.0 generates code that needs `ras-jsonrpc-core` 0.4.0 and `ras-jsonrpc-types` 0.3.1.
+- **Breaking:** `ras-jsonrpc-bidirectional-server` 0.6.0: `WebSocketUpgrade::new` and `WebSocketService::handle_upgrade` take the request extensions,
+  `WebSocketService::handle_connection` takes a `Credential` in place of the token,
+  `AuthRevalidation` has a new field `extensions`, and a `WebSocketService` provides `caller_slots`.
+  `websocket_handler` and the generated builder are used as before.
+- `ras-jsonrpc-bidirectional-server` 0.6.0 admits 32 connections per user and 5,000 of all anonymous callers together, and answers more with 429.
+  Set other limits with `caller_limits`.
+- `bidirectional-chat`: a room is a channel, and rooms, profiles and moderation are REST endpoints. Clients of the previous version cannot connect.
 - `ras-jsonrpc-bidirectional-server` 0.6.0 closes a connection whose token belongs to another tenant on re-validation.
 
 ### Fixed
 
+- `ras-jsonrpc-bidirectional-server` 0.6.0: the auth provider did not get the extensions of the upgrade request,
+  so a provider that reads them, for example for mutual TLS, could not apply its rule to a WebSocket.
+- `ras-jsonrpc-bidirectional-server` 0.6.0: one caller could take every connection of a service.
+- `bidirectional-chat`: a room name could point the message file outside the data directory.
 - `ras-jsonrpc-macro` 0.5.0, `ras-jsonrpc-core` 0.4.0: the cause of a `-32603` answer was dropped.
   A failed handler, access check, response encoding or response migration is logged at `error`.
 - `ras-file-macro` 0.4.0, `ras-file-core` 0.3.0: rejected requests, and the detail of `UploadFailed` and `DownloadFailed`, were not logged.

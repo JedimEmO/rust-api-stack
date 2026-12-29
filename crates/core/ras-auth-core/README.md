@@ -5,7 +5,7 @@ It defines how a request credential becomes an `AuthenticatedUser`,
 how permission requirements are checked,
 and how bearer tokens and cookies reach the server.
 
-The REST, JSON-RPC, bidirectional JSON-RPC and file service macros all generate code against this crate,
+The REST, JSON-RPC, file and channel service macros all generate code against this crate,
 and `ras-identity-session` implements its `AuthProvider` trait for JWT sessions.
 You implement `AuthProvider` yourself when your tokens come from somewhere else.
 

@@ -29,7 +29,7 @@ The other service macros have the same feature:
 ```toml
 ras-jsonrpc-macro = { version = "0.5.0", default-features = false, features = ["permissions"] }
 ras-file-macro = { version = "0.4.0", default-features = false, features = ["permissions"] }
-ras-jsonrpc-bidirectional-macro = { version = "0.5.0", default-features = false, features = ["permissions"] }
+ras-channel-macro = { version = "0.1.0", default-features = false, features = ["permissions"] }
 ```
 
 The feature belongs to the macro crate.
@@ -81,7 +81,7 @@ The constant is named after the operation:
 | `rest_service!` | the handler name, such as `post_users` for `POST users` |
 | `jsonrpc_service!` | the method name |
 | `file_service!` | the endpoint name |
-| `jsonrpc_bidirectional_service!` | `client_to_server_<method>`; server-to-client calls take no permissions, so they have no constant |
+| `channel_service!` | the channel name, such as `board`, and `board_move` for its message `Move` |
 
 A versioned operation also gets one constant per old version, with the version appended.
 

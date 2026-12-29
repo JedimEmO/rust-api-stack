@@ -1,13 +1,15 @@
 # `jsonrpc_bidirectional_service!`
 
+> **Deprecated.** Use [`channel_service!`](channel-service.md) for typed messages over a WebSocket;
+> its guide has a section on [moving from this macro](channel-service.md#moving-from-jsonrpc_bidirectional_service).
+> The macro and its crates get security fixes only.
+
 `jsonrpc_bidirectional_service!` defines a JSON-RPC API that runs over one WebSocket.
 The client calls methods on the server,
-and the server pushes notifications to the client and can call methods on it.
+and the server pushes notifications to the client.
 From one definition the macro generates the server trait and dispatch,
 a typed client, and typed notification handlers.
 
-Use it when the server has to reach the client without being asked:
-chat, live dashboards, progress updates.
 For plain request and response over HTTP, `jsonrpc_service!` is simpler,
 and it can also produce an OpenRPC document, which this macro does not.
 
@@ -100,7 +102,7 @@ The fields come in this order.
 | `feature_gated: <bool>` | no, default `false` | Gate the generated code on the API crate's `server` and `client` features. Must come straight after `service_name`. |
 | `client_to_server: [...]` | yes, may be empty | Methods the client calls: `AUTH name(Request) -> Response`. |
 | `server_to_client: [...]` | yes, may be empty | Notifications the server sends: `name(Params)`. No response. |
-| `server_to_client_calls: [...]` | yes, may be empty | Methods the server calls on the client: `name(Request) -> Response`. |
+| `server_to_client_calls: []` | yes | Leave it empty. |
 
 Entries in a list are separated by commas, and a trailing comma is allowed.
 There is no comma after the last list.
@@ -119,12 +121,6 @@ in the same syntax as `jsonrpc_service!`
   with all permissions of at least one group.
   `WITH_PERMISSIONS([])` accepts any authenticated user.
 
-A `server_to_client_calls` entry needs no auth requirement,
-because the server makes the call and there is no caller to check.
-`UNAUTHORIZED` is accepted there and means the same as no keyword.
-`WITH_PERMISSIONS(...)` and `OPTIONAL_AUTH` there are compile errors;
-decide who may be called in the server code that makes the call.
-
 An optional `resources: { ... }` field, before `client_to_server`,
 declares what the server asks your service about before a handler runs.
 Each `client_to_server` method with a caller then takes `{ access: ... }` after its response type,
@@ -132,7 +128,7 @@ and its handler receives the checked resource between the user and the request.
 [Resource access](../resource-access.md) covers both.
 
 `tenancy: required`, in the same place, limits calls, topics and broadcasts to the tenant of the connection's session.
-It also changes the signature of `authorize_subscribe`; see [Tenancy](../tenancy.md#websockets).
+It also changes the signature of `authorize_subscribe`; see [Tenancy](#tenancy).
 
 Payload types must implement `Serialize` and `Deserialize`.
 With the client generated, request and response types must also implement `Debug`,
@@ -148,7 +144,7 @@ For `service_name: ChatService` the macro generates the following items.
 | `ChatServiceService` | server | The trait you implement: one method per `client_to_server` entry, connection callbacks, and `authorize_subscribe`. |
 | `ChatServiceHandler<T, M>` | server | Dispatches requests to your trait implementation; implements `MessageHandler`. Also has `notify_<name>(connection_id, params)` per notification. |
 | `ChatServiceBuilder<T, A>` | server | Builds the WebSocket service from your implementation and an auth provider. |
-| `ChatServiceClientHandle<'a>` | server | Typed handle to one connected client: one method per notification and per server-to-client call. |
+| `ChatServiceClientHandle<'a>` | server | Typed handle to one connected client: one method per notification. |
 | `ChatServiceClient` | client | Typed methods, `on_<name>` registration, `connect`, `disconnect`, `subscribe`. |
 | `ChatServiceClientBuilder` | client | Builds a `ChatServiceClient` from a URL, a token and a request timeout. |
 | `ChatServiceClientToServerMessage` | client | Enum with one variant per `client_to_server` method. |
@@ -252,8 +248,6 @@ let websocket_service = ChatServiceBuilder::new(ChatServiceImpl, MyAuthProvider)
     .build_with_manager(manager.clone());
 ```
 
-[examples/bidirectional-chat](https://github.com/JedimEmO/rust-api-stack/tree/master/examples/bidirectional-chat)
-does this.
 `build_with_manager` accepts any `ConnectionManager`, not only the default one.
 
 ### Errors the client sees
@@ -281,29 +275,6 @@ A denied resource check gets `-32005 "Resource not found"` or `-32002 "Insuffici
 A request without an `id` is a JSON-RPC notification,
 and the server never answers it, not even with an error.
 
-This rule covers calls from the client to the server.
-In the other direction, a client handler for a server-to-client call returns `Result<T, String>`.
-An `Err` reaches the server as code `-32000` with the string as its message,
-and the `ChatServiceClientHandle` method returns it as `BidirectionalError::RpcError`.
-
-### Calling the client
-
-A `ChatServiceClientHandle` method for a server-to-client call waits for the client's answer.
-After 30 seconds without one it returns `BidirectionalError::Timeout`
-and forgets the request, so a late answer is dropped.
-Set another limit on the handle with `with_call_timeout`.
-The handles that `ChatServiceHandler::get_client` and `get_all_clients` return
-use the handler's timeout,
-which `ChatServiceBuilder::client_call_timeout` sets.
-For a call declared as `confirm_leave(ConfirmLeave) -> bool`:
-
-```rust,ignore
-let confirmed = ChatServiceClientHandle::new(client_id, connection_manager)
-    .with_call_timeout(Duration::from_secs(5))
-    .confirm_leave(ConfirmLeave { room: "general".into() })
-    .await?;
-```
-
 ### Connection security defaults
 
 The defaults are set for production.
@@ -319,6 +290,7 @@ or by implementing the matching `WebSocketService` method:
 | `auth_revalidation_interval` | 30 s | Re-runs the auth provider on the connection's token. Failure closes the socket and cancels a request still running on it. Re-validation runs on schedule even while a handler or a socket write is waiting. |
 | `on_permission_change` | `DropSubscriptions` | On successful re-validation every held subscription is re-run through `authorize_subscribe`; topics no longer authorized are dropped, and any topic message already queued for the socket is discarded at send time. `Close` closes the socket instead so the client must reconnect. |
 | `max_connections` | 10 000 | Enforced atomically with a semaphore permit held for the connection's lifetime. `None` lifts the cap. |
+| `caller_limits` | 32 connections per user, 5 000 for all anonymous callers together | Keeps one caller from taking every connection. The upgrade is refused with 429. |
 
 The generated `ChatServiceBuilder` has a method for each of these.
 
@@ -380,6 +352,43 @@ It returns an error on refusal; the default `handle_subscribe` logs the error an
 `WITH_PERMISSIONS` checks go through your provider's `check_permissions`,
 so wildcard or hierarchical permission schemes behave the same over WebSocket as over REST.
 
+### Tenancy
+
+A server keeps the connections of all tenants in one `ConnectionManager`.
+In a service with [`tenancy: required`](../tenancy.md),
+every method and callback receives a manager limited to its connection's tenant.
+Connections of other tenants do not exist there: a lookup does not find them and a broadcast does not reach them.
+
+Topics are kept apart too.
+`room:1` of one tenant is not `room:1` of another, although both clients use that name.
+`authorize_subscribe` receives the user and the tenant, and is only asked for a session that has one:
+
+```rust,ignore
+async fn authorize_subscribe(
+    &self,
+    _client_id: ConnectionId,
+    _connection_manager: &dyn ConnectionManager,
+    user: &AuthenticatedUser,
+    tenant: &TenantId,
+    topic: &str,
+) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+    // ...
+}
+```
+
+Code outside a handler, such as a background job, builds the same view around the server's manager:
+
+```rust,ignore
+let connections = TenantConnectionManager::new(manager.as_ref(), Some(&tenant));
+connections.broadcast_to_topic("room:1", message).await?;
+```
+
+A broadcast to a topic on the server's own manager reaches nobody in such a service.
+`broadcast_to_permission` on it leaves out every session with a tenant.
+`broadcast_to_authenticated` on it reaches all tenants, and so do the handler's `get_client` and `get_all_clients`.
+
+A connection whose token turns out to belong to another tenant on re-validation is closed.
+
 ### Authenticating from a browser
 
 A browser `WebSocket` cannot set headers. The WASM client therefore offers two
@@ -389,11 +398,14 @@ the response. Native clients send `Authorization: Bearer <token>`. Tokens are
 never placed in the URL query string, and the server does not read them from
 there.
 
+The auth provider's `authenticate_request` receives the extensions of the upgrade request,
+at the upgrade and at every re-validation.
+
 ## Use the client
 
 With the `client` feature, the macro generates a client builder,
 one method per `client_to_server` entry, and one `on_<name>` registration method
-per notification and per server-to-client call:
+per notification:
 
 ```rust,ignore
 let mut client = ChatServiceClientBuilder::new("ws://localhost:3000/ws")
@@ -416,10 +428,6 @@ let sent = client
 ```
 
 Register handlers before `connect`, so no notification arrives before its handler.
-A handler for a server-to-client call is a closure
-that returns a future of `Result<Response, String>`.
-Each call runs on a task of its own,
-so a handler may await a call back to the server.
 
 A call that fails with a JSON-RPC error returns `ClientError::Rpc(JsonRpcError)`,
 with the code, message and data the server sent.
@@ -427,7 +435,3 @@ with the code, message and data the server sent.
 `ChatServiceClientBuilder` only sets the URL, the token and the request timeout.
 For headers, timeouts or reconnect settings, build a `ras_jsonrpc_bidirectional_client::Client`
 with its own `ClientBuilder`, and wrap it with `ChatServiceClient::new(client)`.
-
-See
-[examples/bidirectional-chat](https://github.com/JedimEmO/rust-api-stack/tree/master/examples/bidirectional-chat)
-for a complete server and terminal client.

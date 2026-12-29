@@ -15,8 +15,8 @@ A service can put this second check in its definition as well.
 The generated server then asks the service about the resource before the handler runs,
 and a service without an answer does not compile.
 
-The four service macros share the syntax:
-`rest_service!`, `file_service!`, `jsonrpc_service!` and `jsonrpc_bidirectional_service!`.
+The service macros share the syntax:
+`rest_service!`, `file_service!`, `jsonrpc_service!` and `channel_service!`.
 
 ## Declaring the check
 
@@ -175,7 +175,8 @@ What a source can be depends on the transport:
 | --- | --- |
 | `rest_service!` | Path and query parameters. |
 | `file_service!` | Path parameters. |
-| `jsonrpc_service!`, `jsonrpc_bidirectional_service!` | Fields of the request, such as `task.id`, or `self` for the whole request. |
+| `jsonrpc_service!` | Fields of the request, such as `task.id`, or `self` for the whole request. |
+| `channel_service!` | Path parameters. In a message also its fields, as `message.task_id`, or `message` for the whole payload. |
 
 `self` is for a method that takes the ID directly:
 
@@ -240,8 +241,8 @@ but not before the caller has passed authentication and the permission check.
 The check answers for one moment.
 When ownership can change while a request runs, repeat the condition in the write, such as `WHERE owner = $1`.
 
-WebSocket topics are not resources in this sense.
-[`authorize_subscribe`](macros/bidirectional-jsonrpc-service.md#topic-subscriptions) decides on those, and denies by default.
+A [channel](macros/channel-service.md) stays open for long after that moment,
+so the server repeats its check at an interval and closes the channel when the answer changes.
 
 ## Rows of another tenant
 

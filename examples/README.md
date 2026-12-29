@@ -16,7 +16,7 @@ so run one at a time unless you change the port where the server allows it.
 | Example | What it shows | Start it with |
 |---|---|---|
 | [basic-jsonrpc](basic-jsonrpc/) | `jsonrpc_service!` with permissions, authored OpenRPC examples, the API explorer and Prometheus metrics | `cargo run -p basic-jsonrpc-service --locked` |
-| [bidirectional-chat](bidirectional-chat/) | `jsonrpc_bidirectional_service!` over a WebSocket, local accounts, JWT sessions and a terminal client | `cargo run -p bidirectional-chat-server --locked` |
+| [bidirectional-chat](bidirectional-chat/) | `channel_service!` for the messages in a room, `rest_service!` for the rest, local accounts, JWT sessions and a terminal client | `cargo run -p bidirectional-chat-server --locked` |
 | [oauth2-demo](oauth2-demo/) | Google sign-in with PKCE, JWT sessions and permissions derived from the identity | `cargo run -p oauth2-demo-server --locked` |
 | [file-service-example](file-service-example/) | `file_service!` in one crate: a public download, an authenticated upload and an admin-only route | `cargo run -p file-service-example --locked` |
 | [file-service-wasm](file-service-wasm/) | `file_service!` with disk storage, generated OpenAPI and a TypeScript client sample | `cargo run -p file-service-backend --locked` |

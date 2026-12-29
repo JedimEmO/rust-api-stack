@@ -68,14 +68,15 @@ only the arguments that name the request differ:
 | `rest_service!` | `with_usage_tracker(headers, user, method, path)` | `with_method_duration_tracker(method, path, user, duration, success)` |
 | `jsonrpc_service!` | `with_usage_tracker(headers, user, request)` | `with_method_duration_tracker(method, user, duration, success)` |
 | `file_service!` | `with_usage_tracker(headers, user, method, path)` | `with_method_duration_tracker(method, path, user, duration, success)` |
-| `jsonrpc_bidirectional_service!` | none | none |
+| `channel_service!` | none | none |
 
 Every hook returns a future, which the service awaits.
 `path` is the route template relative to the service's base path, such as `/items/{id}`,
 so it is safe to use as a metric label.
 For a JSON-RPC service, build the context with `RequestContext::jsonrpc(request.method.clone())` in the usage hook;
 the duration hook receives the method's wire name.
-A bidirectional service has no hooks; record its messages yourself with `RequestContext::websocket`.
+A channel service has no hooks; record its messages in the handler, with `RequestContext::websocket`.
+It does log every opened and closed channel, with the user, the reason and the duration.
 
 ## When the hooks run
 

@@ -1,6 +1,7 @@
 //! `tenancy: required` keeps every call, topic and message of `jsonrpc_bidirectional_service!`
 //! inside the tenant of the connection. All tests run over a real socket, with the connections of
 //! two tenants on one server.
+#![allow(deprecated)]
 
 use async_trait::async_trait;
 use axum::{Router, routing::get};

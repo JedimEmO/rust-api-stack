@@ -85,10 +85,9 @@ WITH_PERMISSIONS([])
 
 It requires a valid credential but no specific permission.
 
-The JSON-RPC, REST, file and bidirectional JSON-RPC macros accept the same syntax.
-The one exception is a bidirectional `server_to_client_calls` entry.
-The server makes that call, so there is no caller to identify or check,
-and `OPTIONAL_AUTH` and `WITH_PERMISSIONS` there are compile errors.
+All service macros accept the same syntax.
+In a `channel_service!`, the channel and every message a client sends have a requirement of their own;
+see [Who may send a message](macros/channel-service.md#who-may-send-a-message).
 
 ## Permissions are not ownership
 

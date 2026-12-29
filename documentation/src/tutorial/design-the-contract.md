@@ -9,7 +9,7 @@ For the team workspace, the first pass looks like this:
 | --- | --- | --- |
 | list projects, read tasks, create tasks | [`rest_service!`](../macros/rest-service.md) | conventional JSON resources, OpenAPI, browser clients |
 | upload and download task attachments | [`file_service!`](../macros/file-service.md) | streaming, multipart validation, early auth checks |
-| live task activity | [`jsonrpc_bidirectional_service!`](../macros/bidirectional-jsonrpc-service.md) | typed WebSocket notifications |
+| live task activity | [`channel_service!`](../macros/channel-service.md) | typed messages over a WebSocket |
 | command-heavy workflows | [`jsonrpc_service!`](../macros/jsonrpc-service.md) | optional alternative for RPC-style APIs |
 
 ## Name permissions early
