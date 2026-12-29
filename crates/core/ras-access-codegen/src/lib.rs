@@ -1,7 +1,7 @@
 //! The `resources`, `access` and `tenancy` syntax of the Rust API Stack service macros, and the
 //! code generated for it.
 //!
-//! An implementation detail of the four service macros. The crate exists so that they parse,
+//! An implementation detail of the service macros. The crate exists so that they parse,
 //! validate and enforce resource access and tenancy alike.
 //!
 //! ```text
@@ -23,10 +23,12 @@
 #![warn(missing_docs)]
 
 mod generate;
+mod manifest;
 mod rules;
 mod syntax;
 
 pub use generate::{Checks, Enforcement, HookStyle};
+pub use manifest::{ManifestAuth, ManifestEntry, permission_manifest};
 pub use rules::{AccessRules, CallerKind, Guard, Inputs, Operation};
 pub use syntax::{Declarations, GuardOptions};
 
