@@ -79,6 +79,8 @@ Each crate has its own version;
   A failed handler, access check, response encoding or response migration is logged at `error`.
 - `ras-file-macro` 0.4.0, `ras-file-core` 0.3.0: rejected requests, and the detail of `UploadFailed` and `DownloadFailed`, were not logged.
 - An outage of the auth provider is logged at `error`, also where a public endpoint continues with an anonymous caller.
+- `ras-identity-oidc` 0.1.1: a login started with an empty `LoginBinding::Provided` accepted a callback from any browser.
+  `start_login` refuses an empty binding.
 - `rest-wasm-example`: any user could read and change any other user's tasks.
   The demo tokens belong to the demo users, and each task endpoint checks the owner of the list.
 

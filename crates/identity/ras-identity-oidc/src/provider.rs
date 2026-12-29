@@ -44,7 +44,7 @@ pub enum LoginBinding {
     /// Generate a random binding and return it in [`LoginRedirect::binding`].
     #[default]
     Generate,
-    /// Use this value, for instance an existing pre-login session ID.
+    /// Use this value, for instance an existing pre-login session ID. An empty one is refused.
     Provided(String),
     /// No binding. Only for flows without a browser.
     Unbound,
@@ -453,8 +453,8 @@ impl OidcProvider {
     /// [`LoginBinding::Generate`], store [`LoginRedirect::binding`] in a cookie
     /// before redirecting.
     ///
-    /// Fails for an unknown provider, a failed discovery, and a reserved name in the
-    /// request's parameters.
+    /// Fails for an unknown provider, a failed discovery, an empty binding, and a reserved
+    /// name in the request's parameters.
     pub async fn start_login(
         &self,
         provider_id: &str,
@@ -471,6 +471,10 @@ impl OidcProvider {
         let code_challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(code_verifier.as_bytes()));
         let binding = match request.binding {
             LoginBinding::Generate => Some(random_token()),
+            // Any callback without a binding would match an empty one.
+            LoginBinding::Provided(binding) if binding.is_empty() => {
+                return Err(OidcError::Config("the login binding is empty".to_string()));
+            }
             LoginBinding::Provided(binding) => Some(binding),
             LoginBinding::Unbound => None,
         };
@@ -568,8 +572,8 @@ impl OidcProvider {
             return Err(OidcError::InvalidState);
         }
         if let Some(expected) = &pending.binding {
-            let presented = callback.binding.as_deref().unwrap_or_default();
-            if !constant_time_eq(expected, presented) {
+            let presented = callback.binding.as_deref();
+            if !presented.is_some_and(|presented| constant_time_eq(expected, presented)) {
                 return Err(OidcError::InvalidState);
             }
         }

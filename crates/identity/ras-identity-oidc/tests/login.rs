@@ -379,6 +379,16 @@ async fn the_callback_must_present_the_binding_of_the_login() {
         .with_binding("session-7");
     assert!(oidc.complete_login("test", callback).await.is_ok());
 
+    // A callback without a binding is refused, and an empty one cannot be asked for: any
+    // callback would match it.
+    let (_, callback) = begin(&oidc, &issuer).await;
+    let unbound = LoginCallback::new(callback.state, callback.code.unwrap());
+    let error = oidc.complete_login("test", unbound).await.unwrap_err();
+    assert!(matches!(error, OidcError::InvalidState), "{error:?}");
+    let request = LoginRequest::new().with_binding(LoginBinding::Provided(String::new()));
+    let error = oidc.start_login("test", request).await.unwrap_err();
+    assert!(matches!(error, OidcError::Config(_)), "{error:?}");
+
     // An unbound login needs none.
     let request = LoginRequest::new().with_binding(LoginBinding::Unbound);
     let redirect = oidc.start_login("test", request).await.unwrap();
