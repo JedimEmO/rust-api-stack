@@ -1,14 +1,14 @@
 //! The steps every generated route runs, and the canonical handler invocation.
 //!
 //! A canonical and a legacy route differ in where the handler's arguments come from. They share
-//! [`identify_caller`], [`enforce_access`] and [`tracked_handler`], so neither can skip a step
+//! [`identify_caller`], [`enforce_guard`] and [`tracked_handler`], so neither can skip a step
 //! the other runs.
 
 use super::request::{effective_body_limit_tokens, generate_body_extraction};
 use crate::ast::*;
 use proc_macro2::TokenStream;
 use quote::quote;
-use ras_access_codegen::{CallerExpr, Enforcement};
+use ras_access_codegen::{Checks, Enforcement};
 use syn::Ident;
 
 pub(super) fn generate_handler_body(
@@ -42,7 +42,11 @@ pub(super) fn generate_handler_body(
             None => quote! { query_params.#name },
         }
     };
-    let (access_check, resource) = enforce_access(service_def, endpoint, method, path, &parameter);
+    let Checks {
+        tenant: tenant_check,
+        access: access_check,
+        arguments: guarded,
+    } = enforce_guard(service_def, endpoint, method, path, &parameter);
 
     let (body_extraction, body) = if endpoint.request_type.is_some() {
         let limit = effective_body_limit_tokens(endpoint);
@@ -59,9 +63,10 @@ pub(super) fn generate_handler_body(
         method,
         path,
         quote! {
+            #tenant_check
             #access_check
             #body_extraction
-            match service.#handler_name(#context #resource #(#path_values,)* #(#query_values,)* #body).await {
+            match service.#handler_name(#context #guarded #(#path_values,)* #(#query_values,)* #body).await {
                 Ok(rest_response) => {
                     let status_code = axum::http::StatusCode::from_u16(rest_response.status)
                         .unwrap_or(axum::http::StatusCode::OK);
@@ -137,25 +142,25 @@ pub(super) fn identify_caller(endpoint: &EndpointDefinition, method: &str) -> To
     }
 }
 
-/// The access check of the endpoint and the handler argument for the resource, both empty
-/// without one. `parameter` gives the value that the handler receives under a name.
-pub(super) fn enforce_access(
+/// The tenant and access checks of the endpoint, and the handler arguments they give. `parameter`
+/// gives the value that the handler receives under a name.
+pub(super) fn enforce_guard(
     service_def: &ServiceDefinition,
     endpoint: &EndpointDefinition,
     method: &str,
     path: &str,
     parameter: &dyn Fn(&Ident) -> TokenStream,
-) -> (TokenStream, TokenStream) {
+) -> Checks {
     service_def.access.enforce(
-        endpoint.access.as_ref(),
+        endpoint.guard(),
         Enforcement {
             runtime: &quote! { ras_auth_core },
             service: quote! { service },
             operation: &format!("{method} {path}"),
             caller: match &endpoint.auth {
-                AuthRequirement::WithPermissions(_) => CallerExpr::User(quote! { &user }),
+                AuthRequirement::WithPermissions(_) => quote! { &user },
                 AuthRequirement::OptionalAuth | AuthRequirement::Unauthorized => {
-                    CallerExpr::Caller(quote! { &caller })
+                    quote! { &caller }
                 }
             },
             parameter,

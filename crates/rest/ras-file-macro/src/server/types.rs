@@ -135,9 +135,9 @@ pub(super) fn generate_trait_methods(
     let methods = definition.endpoints.iter().map(|endpoint| {
         let path_struct = path_struct_name(&definition.service_name, endpoint);
         let handler_name = &endpoint.name;
-        let resource = definition
+        let guarded = definition
             .access
-            .handler_parameter(endpoint.access.as_ref());
+            .handler_parameters(&quote! { ::ras_auth_core }, endpoint.guard());
 
         match &endpoint.operation {
             Operation::Upload { response_type, .. } => {
@@ -154,7 +154,7 @@ pub(super) fn generate_trait_methods(
                     async fn #begin(
                         &self,
                         ctx: &::ras_file_core::FileRequestContext<'_>,
-                        #resource
+                        #guarded
                         path: &#path_struct,
                     ) -> ::ras_file_core::FileResult<Self::#state_type>;
 
@@ -189,7 +189,7 @@ pub(super) fn generate_trait_methods(
                     async fn #handler_name(
                         &self,
                         ctx: &::ras_file_core::FileRequestContext<'_>,
-                        #resource
+                        #guarded
                         path: #path_struct,
                     ) -> ::ras_file_core::FileResult<::ras_file_core::DownloadResponse>;
                 }

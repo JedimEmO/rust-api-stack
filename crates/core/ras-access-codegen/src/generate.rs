@@ -4,8 +4,8 @@
 //! `ras-auth-core` are reachable from the invoking crate.
 
 use crate::{
-    rules::{AccessRules, GuardedResource},
-    syntax::{Access, Source},
+    rules::{AccessRules, CallerKind, Guard, GuardedResource},
+    syntax::{Access, Check, Source},
 };
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -20,16 +20,7 @@ pub enum HookStyle {
     ReturnsFuture,
 }
 
-/// An expression for the caller of the operation.
-#[derive(Debug)]
-pub enum CallerExpr {
-    /// Evaluates to `&AuthenticatedUser`; for `WITH_PERMISSIONS`.
-    User(TokenStream),
-    /// Evaluates to `&Caller`; for `OPTIONAL_AUTH`.
-    Caller(TokenStream),
-}
-
-/// What a transport supplies to run a check inside its generated handler.
+/// What a transport supplies to run the checks inside its generated handler.
 pub struct Enforcement<'a> {
     /// Path to the items of `ras-auth-core`.
     pub runtime: &'a TokenStream,
@@ -37,8 +28,9 @@ pub struct Enforcement<'a> {
     pub service: TokenStream,
     /// Name of the operation in logs.
     pub operation: &'a str,
-    /// The caller.
-    pub caller: CallerExpr,
+    /// Expression for the caller: a `&AuthenticatedUser` for `WITH_PERMISSIONS` and a `&Caller`
+    /// for `OPTIONAL_AUTH`. Not used for `UNAUTHORIZED`.
+    pub caller: TokenStream,
     /// Turns a parameter name into a place expression. For a transport with
     /// [`Inputs::Request`](crate::Inputs::Request) it is called with the first field of a path.
     pub parameter: &'a dyn Fn(&Ident) -> TokenStream,
@@ -48,34 +40,14 @@ pub struct Enforcement<'a> {
     pub deny: &'a dyn Fn(&Ident) -> TokenStream,
 }
 
-/// The `ras_permission_manifest::AccessInfo` of an operation.
-pub fn manifest_access(access: Option<&Access>) -> TokenStream {
-    let info = quote! { ras_permission_manifest::AccessInfo };
-    match access {
-        None => quote! { #info::Undeclared },
-        Some(Access::InHandler(_)) => quote! { #info::InHandler },
-        Some(Access::PermissionOnly(_)) => quote! { #info::PermissionOnly },
-        Some(Access::Check(check)) => {
-            let (resource, action) = check.names();
-            quote! {
-                #info::Checked { resource: #resource.to_string(), action: #action.to_string() }
-            }
-        }
-    }
-}
-
-/// An `Option<(&str, &str)>` with the resource and action the server checks, for an API document.
-///
-/// An operation without a check gives `None` whatever its reason, so that a published document
-/// does not point out the operations that rely on their handler.
-pub fn spec_access(access: Option<&Access>) -> TokenStream {
-    match access {
-        Some(Access::Check(check)) => {
-            let (resource, action) = check.names();
-            quote! { ::std::option::Option::Some((#resource, #action)) }
-        }
-        _ => quote! { ::std::option::Option::None },
-    }
+/// The generated checks of one operation. Each statement is empty when there is nothing to check.
+pub struct Checks {
+    /// Settles the tenant. It needs only the caller, so it goes before the request is decoded.
+    pub tenant: TokenStream,
+    /// Asks the service about the resource. It goes after `tenant` and where the keys are bound.
+    pub access: TokenStream,
+    /// The handler arguments the statements bind: the tenant, then the resource.
+    pub arguments: TokenStream,
 }
 
 impl AccessRules {
@@ -117,6 +89,14 @@ impl AccessRules {
             let hook = hook_name(&resource.name);
             let action_type = self.action_type(&resource.name);
             let key_type = self.key_type(&resource.name);
+            let (tenant, owned) = if self.tenancy {
+                (
+                    quote! { tenant: &#runtime::TenantId, },
+                    quote! { + #runtime::TenantOwned },
+                )
+            } else {
+                (quote! {}, quote! {})
+            };
             let (caller, caller_note) = if guarded.allows_anonymous {
                 (
                     quote! { caller: &#runtime::Caller },
@@ -129,7 +109,7 @@ impl AccessRules {
                 )
             };
             let result = quote! { #runtime::AccessResult<Self::#associated> };
-            let args = quote! { &self, #caller, action: #action_type, key: #key_type<'_> };
+            let args = quote! { &self, #caller, #tenant action: #action_type, key: #key_type<'_> };
             let signature = match style {
                 HookStyle::AsyncTrait => quote! { async fn #hook(#args) -> #result; },
                 HookStyle::ReturnsFuture => quote! {
@@ -147,7 +127,7 @@ impl AccessRules {
             );
             quote! {
                 #[doc = #type_doc]
-                type #associated: Send;
+                type #associated: Send #owned;
 
                 #(#docs)*
                 #[doc = ""]
@@ -165,27 +145,69 @@ impl AccessRules {
         quote! { #(#items)* }
     }
 
-    /// The handler parameter that receives the resource; empty when the server checks nothing.
-    pub fn handler_parameter(&self, access: Option<&Access>) -> TokenStream {
-        match access {
+    /// The handler parameters for the tenant and the resource, in that order. Empty for what the
+    /// operation does not have.
+    pub fn handler_parameters(&self, runtime: &TokenStream, guard: Guard<'_>) -> TokenStream {
+        let tenant = self
+            .requires_tenant(guard)
+            .then(|| quote! { tenant: &#runtime::TenantId, });
+        let resource = match &guard.options.access {
             Some(Access::Check(check)) => {
                 let associated = upper_camel(&check.resource);
-                quote! { resource: Self::#associated, }
+                Some(quote! { resource: Self::#associated, })
             }
-            _ => quote! {},
+            _ => None,
+        };
+        quote! { #tenant #resource }
+    }
+
+    /// The checks that run before the handler of an operation.
+    pub fn enforce(&self, guard: Guard<'_>, with: Enforcement<'_>) -> Checks {
+        let tenant = self.enforce_tenant(guard, &with);
+        let tenant_argument = self
+            .requires_tenant(guard)
+            .then(|| quote! { __ras_tenant, });
+        let (access, resource_argument) = match &guard.options.access {
+            Some(Access::Check(check)) => (
+                self.enforce_access(check, guard, with),
+                Some(quote! { __ras_resource, }),
+            ),
+            _ => (quote! {}, None),
+        };
+        Checks {
+            tenant,
+            access,
+            arguments: quote! { #tenant_argument #resource_argument },
         }
     }
 
-    /// The statement that asks the service and diverges on a denial, and the argument that
-    /// passes the resource on to the handler. Both are empty when the server checks nothing.
-    pub fn enforce(
-        &self,
-        access: Option<&Access>,
-        with: Enforcement<'_>,
-    ) -> (TokenStream, TokenStream) {
-        let Some(Access::Check(check)) = access else {
-            return (quote! {}, quote! {});
+    /// Requires a tenant, or refuses one where the operation requires a permission: a permission
+    /// granted in a tenant says nothing about an operation that is not limited to it.
+    fn enforce_tenant(&self, guard: Guard<'_>, with: &Enforcement<'_>) -> TokenStream {
+        let (runtime, operation, user) = (with.runtime, with.operation, &with.caller);
+        let (binding, check) = if self.requires_tenant(guard) {
+            (quote! { let __ras_tenant = }, quote! { require_tenant })
+        } else if guard.caller == (CallerKind::Authenticated { permission: true }) {
+            (quote! {}, quote! { refuse_tenant })
+        } else {
+            return quote! {};
         };
+        let error = format_ident!("__ras_access_error");
+        let deny = (with.deny)(&error);
+        quote! {
+            #binding match #runtime::#check(#operation, #user) {
+                ::std::result::Result::Ok(tenant) => tenant,
+                ::std::result::Result::Err(#error) => { #deny }
+            };
+        }
+    }
+
+    fn enforce_access(
+        &self,
+        check: &Check,
+        guard: Guard<'_>,
+        with: Enforcement<'_>,
+    ) -> TokenStream {
         let Enforcement {
             runtime,
             service,
@@ -215,24 +237,35 @@ impl AccessRules {
             };
             quote! { #key: &#value }
         });
-        let (caller, user) = match caller {
-            CallerExpr::User(user) if guarded.allows_anonymous => (
-                quote! {
-                    &#runtime::Caller::Authenticated(#runtime::AuthenticatedUser::clone(#user))
-                },
-                quote! { ::std::option::Option::Some(#user) },
-            ),
-            CallerExpr::User(user) => (user.clone(), quote! { ::std::option::Option::Some(#user) }),
-            CallerExpr::Caller(caller) => (caller.clone(), quote! { (#caller).authenticated() }),
+        let user = match guard.caller {
+            CallerKind::Authenticated { .. } => quote! { ::std::option::Option::Some(#caller) },
+            CallerKind::Optional | CallerKind::Unidentified => {
+                quote! { (#caller).authenticated() }
+            }
+        };
+        let caller = match guard.caller {
+            CallerKind::Authenticated { .. } if guarded.allows_anonymous => quote! {
+                &#runtime::Caller::Authenticated(#runtime::AuthenticatedUser::clone(#caller))
+            },
+            _ => caller,
+        };
+        let (tenant, confirm) = if self.tenancy {
+            (
+                quote! { __ras_tenant, },
+                quote! { .and_then(|resource| #runtime::confirm_tenant(resource, __ras_tenant)) },
+            )
+        } else {
+            (quote! {}, quote! {})
         };
         let (resource_name, action_name) = check.names();
         let error = format_ident!("__ras_access_error");
         let deny = deny(&error);
 
-        let statement = quote! {
+        quote! {
             let __ras_resource = match #service
-                .#hook(#caller, #action_type::#action, #key_type { #(#keys),* })
+                .#hook(#caller, #tenant #action_type::#action, #key_type { #(#keys),* })
                 .await
+                #confirm
             {
                 ::std::result::Result::Ok(resource) => resource,
                 ::std::result::Result::Err(#error) => {
@@ -242,8 +275,46 @@ impl AccessRules {
                     #deny
                 }
             };
+        }
+    }
+
+    /// The `access` and `tenant` fields of a `ras_permission_manifest::OperationPermissions`.
+    pub fn manifest_fields(&self, guard: Guard<'_>) -> TokenStream {
+        let info = quote! { ras_permission_manifest::AccessInfo };
+        let access = match &guard.options.access {
+            None => quote! { #info::Undeclared },
+            Some(Access::InHandler(_)) => quote! { #info::InHandler },
+            Some(Access::PermissionOnly(_)) => quote! { #info::PermissionOnly },
+            Some(Access::Check(check)) => {
+                let (resource, action) = check.names();
+                quote! {
+                    #info::Checked { resource: #resource.to_string(), action: #action.to_string() }
+                }
+            }
         };
-        (statement, quote! { __ras_resource, })
+        let tenant = if self.requires_tenant(guard) {
+            quote! { Required }
+        } else if guard.options.tenant_none.is_some() {
+            quote! { Exempt }
+        } else {
+            quote! { Undeclared }
+        };
+        quote! { access: #access, tenant: ras_permission_manifest::TenantInfo::#tenant, }
+    }
+
+    /// An `Option<(&str, &str)>` with the resource and action the server checks, for an API
+    /// document.
+    ///
+    /// An operation without a check gives `None` whatever its reason, so that a published document
+    /// does not point out the operations that rely on their handler.
+    pub fn spec_access(&self, guard: Guard<'_>) -> TokenStream {
+        match &guard.options.access {
+            Some(Access::Check(check)) => {
+                let (resource, action) = check.names();
+                quote! { ::std::option::Option::Some((#resource, #action)) }
+            }
+            _ => quote! { ::std::option::Option::None },
+        }
     }
 
     fn action_type(&self, resource: &Ident) -> Ident {

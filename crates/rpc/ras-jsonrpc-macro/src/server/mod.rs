@@ -23,10 +23,12 @@ pub(crate) fn generate_server_code(service_def: &ServiceDefinition) -> proc_macr
                 quote! { user: &ras_jsonrpc_core::AuthenticatedUser, }
             }
         };
-        let resource = service_def.access.handler_parameter(method.access.as_ref());
+        let guarded = service_def
+            .access
+            .handler_parameters(&quote! { ras_jsonrpc_core }, method.guard());
 
         quote! {
-            fn #method_name(&self, #caller #resource request: #request_type) -> impl std::future::Future<Output = Result<#response_type, Box<dyn std::error::Error + Send + Sync>>> + Send;
+            fn #method_name(&self, #caller #guarded request: #request_type) -> impl std::future::Future<Output = Result<#response_type, Box<dyn std::error::Error + Send + Sync>>> + Send;
         }
     });
 

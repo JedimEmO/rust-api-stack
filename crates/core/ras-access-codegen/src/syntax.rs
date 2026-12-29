@@ -1,4 +1,5 @@
-//! Grammar of the `resources` block and the `access` option.
+//! Grammar of the service fields `resources` and `tenancy`, and of the operation options `access`
+//! and `tenant`.
 
 use proc_macro2::Span;
 use syn::{
@@ -9,9 +10,84 @@ use syn::{
     punctuated::Punctuated,
 };
 
+/// The `resources` and `tenancy` fields of a service definition.
+#[derive(Debug, Default)]
+pub struct Declarations {
+    pub(crate) resources: Option<Resources>,
+    /// The word `required` of `tenancy: required`.
+    pub(crate) tenancy: Option<Ident>,
+}
+
+/// The `access` and `tenant` options of an operation.
+#[derive(Debug, Default)]
+pub struct GuardOptions {
+    pub(crate) access: Option<Access>,
+    /// The word `none` of `tenant: none`.
+    pub(crate) tenant_none: Option<Ident>,
+}
+
+impl Declarations {
+    /// Parses the value of the service field `name`, after its colon. Returns `false`, without
+    /// reading anything, when the field is not one of these.
+    ///
+    /// # Errors
+    ///
+    /// Refuses a malformed value and a field that is given twice.
+    pub fn parse_field(&mut self, name: &Ident, input: ParseStream) -> Result<bool> {
+        if name == "resources" {
+            set_once(&mut self.resources, name, input.parse()?)?;
+        } else if name == "tenancy" {
+            let word = parse_word(input, "required")?;
+            set_once(&mut self.tenancy, name, word)?;
+        } else {
+            return Ok(false);
+        }
+        Ok(true)
+    }
+}
+
+impl GuardOptions {
+    /// Parses the value of the operation option `name`, after its colon. Returns `false`, without
+    /// reading anything, when the option is not one of these.
+    ///
+    /// # Errors
+    ///
+    /// Refuses a malformed value and an option that is given twice.
+    pub fn parse_option(&mut self, name: &Ident, input: ParseStream) -> Result<bool> {
+        if name == "access" {
+            set_once(&mut self.access, name, input.parse()?)?;
+        } else if name == "tenant" {
+            let word = parse_word(input, "none")?;
+            set_once(&mut self.tenant_none, name, word)?;
+        } else {
+            return Ok(false);
+        }
+        Ok(true)
+    }
+}
+
+fn parse_word(input: ParseStream, expected: &str) -> Result<Ident> {
+    let word: Ident = input.parse()?;
+    if word != expected {
+        return Err(Error::new(word.span(), format!("expected `{expected}`")));
+    }
+    Ok(word)
+}
+
+fn set_once<T>(slot: &mut Option<T>, name: &Ident, value: T) -> Result<()> {
+    if slot.is_some() {
+        return Err(Error::new(
+            name.span(),
+            format!("`{name}` is given more than once"),
+        ));
+    }
+    *slot = Some(value);
+    Ok(())
+}
+
 /// The value of a service's `resources: { ... }` field.
 #[derive(Debug)]
-pub struct Resources {
+pub(crate) struct Resources {
     pub(crate) list: Vec<Resource>,
 }
 
@@ -32,7 +108,7 @@ pub(crate) struct Key {
 
 /// The value of an operation's `access: ...` option.
 #[derive(Debug)]
-pub enum Access {
+pub(crate) enum Access {
     /// `in_handler`: the handler decides, such as by filtering a list.
     InHandler(Ident),
     /// `permission_only`: holding the permission is enough for every resource.
@@ -43,7 +119,7 @@ pub enum Access {
 
 /// A `resource.action(key, key: source)` clause.
 #[derive(Debug)]
-pub struct Check {
+pub(crate) struct Check {
     pub(crate) resource: Ident,
     pub(crate) action: Ident,
     pub(crate) bindings: Vec<Binding>,

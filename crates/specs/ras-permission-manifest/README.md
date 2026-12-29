@@ -33,7 +33,9 @@ ras-permission-manifest = "0.2"
 | `ServicePermissions`, `OperationPermissions` | One service, and one callable operation with its wire method or path. |
 | `AuthRequirementInfo` | `Public`, `Optional` (`OPTIONAL_AUTH`), `Authenticated`, or `Permissions { any_of }`. |
 | `AccessInfo` | How access to the resource is decided: `Checked { resource, action }`, `InHandler`, `PermissionOnly` or `Undeclared`. |
+| `TenantInfo` | Whether the operation needs a session with a tenant: `Required`, `Exempt` or `Undeclared`. |
 | `PermissionManifest::unchecked_operations` | The operations with a caller where the generated server checks no resource. |
+| `PermissionManifest::tenant_exempt_operations` | The operations that say `tenant: none`. |
 | `PermissionRef` | A generated constant for one permission string. |
 | `StaticPermissionRequirement` | A generated constant for one operation; `is_satisfied_by` tests a permission set against it. |
 | `PermissionSet` | Collects `PermissionRef` constants into the `HashSet<String>` a token or session carries. |

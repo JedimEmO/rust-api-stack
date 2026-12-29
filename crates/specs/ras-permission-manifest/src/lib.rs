@@ -114,6 +114,23 @@ impl PermissionManifest {
             unchecked.map(move |operation| (service, operation))
         })
     }
+
+    /// The operations that say `tenant: none` in a service with `tenancy: required`, each with its
+    /// service.
+    ///
+    /// These run for a session of any tenant or of none, so a test can compare them with a
+    /// reviewed list.
+    pub fn tenant_exempt_operations(
+        &self,
+    ) -> impl Iterator<Item = (&ServicePermissions, &OperationPermissions)> {
+        self.services.iter().flat_map(|service| {
+            let exempt = service
+                .operations
+                .iter()
+                .filter(|operation| operation.tenant == TenantInfo::Exempt);
+            exempt.map(move |operation| (service, operation))
+        })
+    }
 }
 
 /// Writes a permission manifest to `path` as pretty-printed JSON.
@@ -241,6 +258,10 @@ pub struct OperationPermissions {
     /// [`AccessInfo::Undeclared`] in a manifest from before schema version 3.
     #[serde(default)]
     pub access: AccessInfo,
+    /// Whether the operation is limited to one tenant.
+    /// [`TenantInfo::Undeclared`] in a manifest from before schema version 3.
+    #[serde(default)]
+    pub tenant: TenantInfo,
     /// The API version the operation belongs to, for versioned services.
     pub version: Option<String>,
     /// The `operation_id` of the unversioned operation this one is a version
@@ -322,6 +343,20 @@ pub enum AccessInfo {
         /// What the caller asks to do with it.
         action: String,
     },
+}
+
+/// Whether an operation is limited to the tenant of the caller's session.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum TenantInfo {
+    /// The service definition has no `tenancy`, or the operation is `UNAUTHORIZED`.
+    #[default]
+    Undeclared,
+    /// The server refuses a session without a tenant.
+    Required,
+    /// `tenant: none`, in a service with `tenancy: required`.
+    Exempt,
 }
 
 /// One AND group inside a permission requirement.
@@ -677,9 +712,34 @@ mod tests {
     fn an_operation_from_an_older_manifest_reads_as_undeclared() {
         let mut json = serde_json::to_value(operation("a")).unwrap();
         assert_eq!(json["access"], serde_json::json!({ "type": "undeclared" }));
+        assert_eq!(json["tenant"], "undeclared");
         json.as_object_mut().unwrap().remove("access");
+        json.as_object_mut().unwrap().remove("tenant");
         let read: OperationPermissions = serde_json::from_value(json).unwrap();
         assert_eq!(read.access, AccessInfo::Undeclared);
+        assert_eq!(read.tenant, TenantInfo::Undeclared);
+    }
+
+    #[test]
+    fn only_a_declared_exemption_is_listed() {
+        let with = |id: &str, tenant| OperationPermissions {
+            tenant,
+            ..operation(id)
+        };
+        let manifest = PermissionManifest::from_services([ServicePermissions {
+            service_name: "A".to_string(),
+            transport: TransportKind::Rest,
+            operations: vec![
+                with("exempt", TenantInfo::Exempt),
+                with("required", TenantInfo::Required),
+                with("undeclared", TenantInfo::Undeclared),
+            ],
+        }]);
+        let exempt: Vec<_> = manifest
+            .tenant_exempt_operations()
+            .map(|(service, operation)| (&*service.service_name, &*operation.operation_id))
+            .collect();
+        assert_eq!(exempt, [("A", "exempt")]);
     }
 
     fn operation(operation_id: &str) -> OperationPermissions {
@@ -692,6 +752,7 @@ mod tests {
             },
             auth: AuthRequirementInfo::Public,
             access: AccessInfo::Undeclared,
+            tenant: TenantInfo::Undeclared,
             version: None,
             canonical_operation_id: None,
         }

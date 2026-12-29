@@ -2,7 +2,7 @@
 
 use crate::{ast::*, static_hosting};
 use quote::quote;
-use ras_access_codegen::{AccessRules, Inputs, Operation};
+use ras_access_codegen::{AccessRules, Declarations, GuardOptions, Inputs, Operation};
 use syn::{Ident, LitStr, Token, Type, parse::Parse};
 
 const DOC_COMMENT_EXPECTED: &str = "Expected doc comment in the form `/// ...`";
@@ -68,7 +68,7 @@ impl Parse for ServiceDefinition {
         let mut require_json_content_type = true;
         let mut docs_require_auth = false;
         let mut serve_docs_flag = None;
-        let mut resources = None;
+        let mut declarations = Declarations::default();
 
         while content.peek(Ident) {
             let field_name = content.fork().parse::<Ident>()?;
@@ -130,18 +130,18 @@ impl Parse for ServiceDefinition {
                 let enabled = content.parse::<syn::LitBool>()?;
                 docs_require_auth = enabled.value();
                 let _ = content.parse::<Token![,]>()?;
-            } else if field_name == "resources" {
-                let _ = content.parse::<Ident>()?; // "resources"
-                let _ = content.parse::<Token![:]>()?;
-                set_once(&mut resources, &field_name, content.parse()?)?;
-                let _ = content.parse::<Token![,]>()?;
             } else if field_name == "endpoints" {
                 break; // Start parsing endpoints
             } else {
-                return Err(syn::Error::new(
-                    field_name.span(),
-                    format!("Unknown field: {}", field_name),
-                ));
+                let _ = content.parse::<Ident>()?;
+                let _ = content.parse::<Token![:]>()?;
+                if !declarations.parse_field(&field_name, &content)? {
+                    return Err(syn::Error::new(
+                        field_name.span(),
+                        format!("Unknown field: {}", field_name),
+                    ));
+                }
+                let _ = content.parse::<Token![,]>()?;
             }
         }
 
@@ -176,16 +176,15 @@ impl Parse for ServiceDefinition {
 
         let access = AccessRules::new(
             &service_name,
-            resources,
+            declarations,
             endpoints.iter().map(|endpoint| Operation {
                 name: &endpoint.handler_name,
-                caller: endpoint.auth.caller_kind(),
                 inputs: Inputs::Parameters(
                     (endpoint.path_params.iter().map(|param| &param.name))
                         .chain(endpoint.query_params.iter().map(|param| &param.name))
                         .collect(),
                 ),
-                access: endpoint.access.as_ref(),
+                guard: endpoint.guard(),
             }),
         )?;
 
@@ -406,7 +405,7 @@ impl Parse for EndpointDefinition {
         let mut body_limit = None;
         let mut with_headers = false;
         let mut with_extensions = false;
-        let mut access = None;
+        let mut guard_options = GuardOptions::default();
         let mut examples = Vec::new();
 
         if input.peek(syn::token::Brace) {
@@ -443,9 +442,6 @@ impl Parse for EndpointDefinition {
                     "extensions" => {
                         with_extensions = content.parse::<syn::LitBool>()?.value();
                     }
-                    "access" => {
-                        set_once(&mut access, &field_name, content.parse()?)?;
-                    }
                     "examples" => {
                         examples = parse_endpoint_examples(
                             &content,
@@ -455,10 +451,12 @@ impl Parse for EndpointDefinition {
                             &response_type,
                         )?;
                     }
+                    _ if guard_options.parse_option(&field_name, &content)? => {}
                     _ => {
                         return Err(syn::Error::new(
                             field_name.span(),
-                            "Expected version, versions, body_limit, headers, extensions, access, or examples",
+                            "Expected version, versions, body_limit, headers, extensions, access, \
+                             tenant, or examples",
                         ));
                     }
                 }
@@ -484,7 +482,7 @@ impl Parse for EndpointDefinition {
             body_limit,
             with_headers,
             with_extensions,
-            access,
+            guard_options,
             examples,
         })
     }
@@ -985,7 +983,11 @@ mod docs_diagnostics {
                 "{ access: in_handler, access: permission_only }",
                 "`access` is given more than once",
             ),
-            (RESOURCES, "{ acess: in_handler }", "access, or examples"),
+            (
+                RESOURCES,
+                "{ acess: in_handler }",
+                "access, tenant, or examples",
+            ),
             // The body is not read yet when the check runs.
             (
                 RESOURCES,

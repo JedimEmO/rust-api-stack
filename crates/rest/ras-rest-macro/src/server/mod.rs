@@ -46,7 +46,9 @@ pub(crate) fn generate_server_code(
             context.push(quote! { extensions: axum::http::Extensions });
         }
 
-        let resource = service_def.access.handler_parameter(endpoint.access.as_ref());
+        let guarded = service_def
+            .access
+            .handler_parameters(&quote! { ras_auth_core }, endpoint.guard());
 
         let mut params = Vec::new();
 
@@ -67,7 +69,7 @@ pub(crate) fn generate_server_code(
         }
 
         quote! {
-            async fn #handler_name(&self, #(#context,)* #resource #(#params),*) -> ras_rest_core::RestResult<#response_type>;
+            async fn #handler_name(&self, #(#context,)* #guarded #(#params),*) -> ras_rest_core::RestResult<#response_type>;
         }
     });
 

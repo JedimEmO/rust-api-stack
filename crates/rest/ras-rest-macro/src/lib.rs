@@ -71,8 +71,8 @@ mod static_hosting;
 ///   caller.
 ///
 /// Handler arguments come in this order: the caller or user, the headers when `headers: true`,
-/// the extensions when `extensions: true`, the resource when `access` names one, the path
-/// parameters, the query parameters, and the body.
+/// the extensions when `extensions: true`, the tenant in a service with `tenancy`, the resource
+/// when `access` names one, the path parameters, the query parameters, and the body.
 ///
 /// # Request bodies and `Content-Type`
 ///
@@ -100,6 +100,8 @@ mod static_hosting;
 /// * `resources: { task(id: String): [read, write] }`: resources the server asks the service about
 ///   before a handler runs. Each one adds an `authorize_<resource>` method to the trait, and every
 ///   operation with a caller must then say how access is decided, with `access`.
+/// * `tenancy: required`: every operation with a caller needs a session with a tenant, and the
+///   server withholds a resource that belongs to another one. See the [tenancy guide].
 /// * `feature_gated: <bool>` (default `false`): wrap the server and client in
 ///   `#[cfg(feature = "server")]` and `#[cfg(feature = "client")]`, resolved against the calling
 ///   crate's own features, and the client's `build()` in `#[cfg(feature = "reqwest")]`.
@@ -117,10 +119,12 @@ mod static_hosting;
 ///   after the headers. It holds what tower and axum layers around the router inserted.
 /// * `access: task.read(id)`, `in_handler` or `permission_only`: how access to the resource is
 ///   decided. See the [resource access guide].
+/// * `tenant: none`: accepts sessions of any tenant or of none, in a service with `tenancy`.
 /// * `examples: [...]`: request examples with their response or error, in the OpenAPI document.
 /// * `version: label` and `versions: [...]`: see below.
 ///
 /// [resource access guide]: https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/resource-access.md
+/// [tenancy guide]: https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/tenancy.md
 ///
 /// # Versioning
 ///

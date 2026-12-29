@@ -1,7 +1,6 @@
 use crate::{AuthRequirement, BidirectionalServiceDefinition};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use ras_access_codegen::{Access, manifest_access};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn generate_permissions_code(service_def: &BidirectionalServiceDefinition) -> TokenStream {
@@ -89,7 +88,8 @@ struct OperationEntry<'a> {
     method: String,
     kind: TokenStream,
     auth: &'a AuthRequirement,
-    access: Option<&'a Access>,
+    /// The manifest fields that say how the operation is guarded.
+    guard_fields: TokenStream,
     is_protected: bool,
 }
 
@@ -101,7 +101,7 @@ impl OperationEntry<'_> {
         let method = &self.method;
         let kind = &self.kind;
         let auth = auth_tokens(self.auth);
-        let access = manifest_access(self.access);
+        let guard_fields = &self.guard_fields;
 
         quote! {
             ras_permission_manifest::OperationPermissions {
@@ -113,7 +113,7 @@ impl OperationEntry<'_> {
                     method: #method.to_string(),
                 },
                 auth: #auth,
-                access: #access,
+                #guard_fields
                 version: None,
                 canonical_operation_id: None,
             }
@@ -140,7 +140,7 @@ fn operation_entries(service_def: &BidirectionalServiceDefinition) -> Vec<Operat
             method: method.name.to_string(),
             kind: quote! { ras_permission_manifest::OperationKind::BidirectionalClientToServer },
             auth: &method.auth,
-            access: method.access.as_ref(),
+            guard_fields: service_def.access.manifest_fields(method.guard()),
             is_protected,
         });
     }
@@ -161,7 +161,7 @@ fn operation_entries(service_def: &BidirectionalServiceDefinition) -> Vec<Operat
             method: method.name.to_string(),
             kind: quote! { ras_permission_manifest::OperationKind::BidirectionalServerToClientCall },
             auth: &method.auth,
-            access: method.access.as_ref(),
+            guard_fields: service_def.access.manifest_fields(method.guard()),
             is_protected,
         });
     }

@@ -1,7 +1,6 @@
 use crate::{AuthRequirement, HttpMethod, ServiceDefinition};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use ras_access_codegen::{Access, manifest_access};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn generate_permissions_code(service_def: &ServiceDefinition) -> TokenStream {
@@ -84,7 +83,8 @@ struct OperationEntry<'a> {
     method: &'static str,
     path: String,
     auth: &'a AuthRequirement,
-    access: Option<&'a Access>,
+    /// The manifest fields that say how the operation is guarded.
+    guard_fields: TokenStream,
     version: Option<String>,
     canonical_operation_id: Option<String>,
     is_protected: bool,
@@ -97,7 +97,7 @@ impl OperationEntry<'_> {
         let method = self.method;
         let path = &self.path;
         let auth = auth_tokens(self.auth);
-        let access = manifest_access(self.access);
+        let guard_fields = &self.guard_fields;
         let version = option_string_tokens(self.version.as_deref());
         let canonical_operation_id = option_string_tokens(self.canonical_operation_id.as_deref());
 
@@ -111,7 +111,7 @@ impl OperationEntry<'_> {
                     path: #path.to_string(),
                 },
                 auth: #auth,
-                access: #access,
+                #guard_fields
                 version: #version,
                 canonical_operation_id: #canonical_operation_id,
             }
@@ -137,7 +137,7 @@ fn operation_entries(service_def: &ServiceDefinition) -> Vec<OperationEntry<'_>>
             method: endpoint.method.as_str(),
             path: join_paths(&service_def.base_path, &endpoint.path),
             auth: &endpoint.auth,
-            access: endpoint.access.as_ref(),
+            guard_fields: service_def.access.manifest_fields(endpoint.guard()),
             version: endpoint.version.clone(),
             canonical_operation_id: None,
             is_protected,
@@ -155,7 +155,7 @@ fn operation_entries(service_def: &ServiceDefinition) -> Vec<OperationEntry<'_>>
                 method: endpoint.method.as_str(),
                 path: join_paths(&service_def.base_path, &version.path),
                 auth: &endpoint.auth,
-                access: endpoint.access.as_ref(),
+                guard_fields: service_def.access.manifest_fields(endpoint.guard()),
                 version: Some(version.version.clone()),
                 canonical_operation_id: Some(canonical_operation_id.clone()),
                 is_protected,

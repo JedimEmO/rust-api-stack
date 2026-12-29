@@ -1,7 +1,7 @@
 //! Parsed REST service contract shared by the parser and emitters.
 
 use crate::static_hosting;
-use ras_access_codegen::{Access, AccessRules, CallerKind};
+use ras_access_codegen::{AccessRules, CallerKind, Guard, GuardOptions};
 use syn::{Ident, Type};
 
 #[derive(Debug)]
@@ -20,7 +20,7 @@ pub(crate) struct ServiceDefinition {
     /// (any authenticated user). Defaults to `false` — docs are public when
     /// `serve_docs` is enabled, matching conventional API-explorer behavior.
     pub(crate) docs_require_auth: bool,
-    /// The declared resources, checked against the `access` option of every endpoint.
+    /// The declared resources and tenancy, checked against the options of every endpoint.
     pub(crate) access: AccessRules,
     pub(crate) endpoints: Vec<EndpointDefinition>,
 }
@@ -56,8 +56,8 @@ pub(crate) struct EndpointDefinition {
     /// When `true`, the handler receives the request `Extensions` as an extra
     /// parameter (after the headers when both are set, before path params).
     pub(crate) with_extensions: bool,
-    /// How access to the resource is decided. Covers the legacy versions as well.
-    pub(crate) access: Option<Access>,
+    /// How the endpoint is guarded. Covers the legacy versions as well.
+    pub(crate) guard_options: GuardOptions,
     pub(crate) examples: Vec<EndpointExample>,
 }
 
@@ -162,12 +162,21 @@ pub(crate) enum AuthRequirement {
     WithPermissions(Vec<Vec<String>>), // Vec of permission groups - OR between groups, AND within groups
 }
 
+impl EndpointDefinition {
+    pub(crate) fn guard(&self) -> Guard<'_> {
+        Guard {
+            caller: self.auth.caller_kind(),
+            options: &self.guard_options,
+        }
+    }
+}
+
 impl AuthRequirement {
-    pub(crate) fn caller_kind(&self) -> CallerKind {
+    fn caller_kind(&self) -> CallerKind {
         match self {
             Self::Unauthorized => CallerKind::Unidentified,
             Self::OptionalAuth => CallerKind::Optional,
-            Self::WithPermissions(_) => CallerKind::Authenticated,
+            Self::WithPermissions(groups) => CallerKind::with_permissions(groups),
         }
     }
 }

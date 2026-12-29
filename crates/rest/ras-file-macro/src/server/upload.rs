@@ -1,4 +1,4 @@
-use super::auth::{generate_access_check, generate_auth_check, generate_permission_check};
+use super::auth::{generate_auth_check, generate_guard, generate_permission_check};
 use super::routes::{generate_path_extraction, handler_state_type, tracked_handler};
 use super::types::{part_enum_name, part_variant_name, path_struct_name};
 use crate::parser::{
@@ -7,6 +7,7 @@ use crate::parser::{
 };
 use proc_macro2::{Ident, TokenStream};
 use quote::{format_ident, quote};
+use ras_access_codegen::Checks;
 
 pub(super) fn generate_upload_handler(
     definition: &FileServiceDefinition,
@@ -49,11 +50,16 @@ pub(super) fn generate_upload_handler(
         let count_ident = part_count_ident(part);
         quote! { let mut #count_ident: usize = 0; }
     });
-    let (access_check, resource) = generate_access_check(definition, endpoint, "POST");
+    let Checks {
+        tenant: tenant_check,
+        access: access_check,
+        arguments: guarded,
+    } = generate_guard(definition, endpoint, "POST");
     let state_type = handler_state_type();
     let tracked = tracked_handler(
         &path,
         quote! {
+            #tenant_check
             #path_extraction
             #access_check
 
@@ -96,7 +102,7 @@ pub(super) fn generate_upload_handler(
             };
 
             let service = &state.0.0;
-            let mut upload_state = Some(match service.#begin(&ctx, #resource &path_value).await {
+            let mut upload_state = Some(match service.#begin(&ctx, #guarded &path_value).await {
                 Ok(upload_state) => upload_state,
                 Err(error) => return __ras_file_error_response(error),
             });

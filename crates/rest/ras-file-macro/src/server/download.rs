@@ -1,9 +1,10 @@
-use super::auth::{generate_access_check, generate_auth_check, generate_permission_check};
+use super::auth::{generate_auth_check, generate_guard, generate_permission_check};
 use super::routes::{generate_path_extraction, handler_state_type, tracked_handler};
 use super::types::path_struct_name;
 use crate::parser::{Endpoint, FileServiceDefinition};
 use proc_macro2::{Ident, TokenStream};
 use quote::{format_ident, quote};
+use ras_access_codegen::Checks;
 
 pub(super) fn generate_download_handler(
     definition: &FileServiceDefinition,
@@ -17,11 +18,16 @@ pub(super) fn generate_download_handler(
     let auth = generate_auth_check(&endpoint.auth);
     let permission_check = generate_permission_check(&endpoint.auth);
     let path_extraction = generate_path_extraction(&endpoint.path_params, &path_struct);
-    let (access_check, resource) = generate_access_check(definition, endpoint, "GET");
+    let Checks {
+        tenant: tenant_check,
+        access: access_check,
+        arguments: guarded,
+    } = generate_guard(definition, endpoint, "GET");
     let state_type = handler_state_type();
     let tracked = tracked_handler(
         &path,
         quote! {
+            #tenant_check
             #path_extraction
             #access_check
 
@@ -34,7 +40,7 @@ pub(super) fn generate_download_handler(
             );
 
             let service = &state.0.0;
-            match service.#handler_name(&ctx, #resource path_value).await {
+            match service.#handler_name(&ctx, #guarded path_value).await {
                 Ok(response) => __ras_file_download_response(response),
                 Err(error) => __ras_file_error_response(error),
             }

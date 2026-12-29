@@ -1,6 +1,6 @@
 //! Validation of the access syntax against a service's operations.
 
-use crate::syntax::{Access, Check, Resource, Resources, Source};
+use crate::syntax::{Access, Check, Declarations, GuardOptions, Resource, Source};
 use syn::{Error, Ident, Result};
 
 /// Who can call an operation, from its auth requirement.
@@ -11,7 +11,28 @@ pub enum CallerKind {
     /// `OPTIONAL_AUTH`: the caller may be anonymous.
     Optional,
     /// `WITH_PERMISSIONS`: the caller is authenticated.
-    Authenticated,
+    Authenticated {
+        /// Whether the operation requires a permission. False for `WITH_PERMISSIONS([])`.
+        permission: bool,
+    },
+}
+
+impl CallerKind {
+    /// The kind of caller that `WITH_PERMISSIONS` with these groups lets through.
+    pub fn with_permissions(groups: &[Vec<String>]) -> Self {
+        Self::Authenticated {
+            permission: groups.iter().any(|group| !group.is_empty()),
+        }
+    }
+}
+
+/// How an operation is guarded: who can call it, and its `access` and `tenant` options.
+#[derive(Debug, Clone, Copy)]
+pub struct Guard<'a> {
+    /// Who can call the operation.
+    pub caller: CallerKind,
+    /// The options of the operation.
+    pub options: &'a GuardOptions,
 }
 
 /// What an operation's `access` clause may take key values from.
@@ -28,22 +49,23 @@ pub enum Inputs<'a> {
 pub struct Operation<'a> {
     /// The handler name. Diagnostics about a missing clause point here.
     pub name: &'a Ident,
-    /// Who can call the operation.
-    pub caller: CallerKind,
-    /// What the clause may refer to.
+    /// What the `access` clause may refer to.
     pub inputs: Inputs<'a>,
-    /// The `access` clause, if the operation has one.
-    pub access: Option<&'a Access>,
+    /// How the operation is guarded.
+    pub guard: Guard<'a>,
 }
 
 /// The validated access rules of one service.
 ///
 /// Holding one means that every operation that identifies its caller states how access is
 /// decided, and that every `resource.action(keys)` clause names a declared resource and action and
-/// gives each key exactly once. A service without `resources` has empty rules.
+/// gives each key exactly once. In a service with `tenancy`, it also means that every such
+/// operation needs a tenant unless it says `tenant: none`, and that no check runs without one.
+/// A service without `resources` and `tenancy` has empty rules.
 #[derive(Debug)]
 pub struct AccessRules {
     pub(crate) service: Ident,
+    pub(crate) tenancy: bool,
     pub(crate) resources: Vec<GuardedResource>,
 }
 
@@ -55,18 +77,20 @@ pub(crate) struct GuardedResource {
 }
 
 impl AccessRules {
-    /// Checks `resources` and the `access` clauses of all `operations` against each other.
+    /// Checks the `declarations` and the options of all `operations` against each other.
     ///
     /// # Errors
     ///
     /// Returns every violation at once, combined into one error.
     pub fn new<'a>(
         service: &Ident,
-        resources: Option<Resources>,
+        declarations: Declarations,
         operations: impl IntoIterator<Item = Operation<'a>>,
     ) -> Result<Self> {
-        let declared = resources.is_some();
-        let mut resources: Vec<GuardedResource> = resources
+        let tenancy = declarations.tenancy.is_some();
+        let declared = declarations.resources.is_some();
+        let mut resources: Vec<GuardedResource> = declarations
+            .resources
             .map(|resources| resources.list)
             .unwrap_or_default()
             .into_iter()
@@ -78,7 +102,13 @@ impl AccessRules {
 
         let errors = operations
             .into_iter()
-            .filter_map(|operation| check_operation(&operation, declared, &mut resources).err())
+            .flat_map(|operation| {
+                [
+                    check_tenant(&operation, tenancy),
+                    check_access(&operation, declared, &mut resources),
+                ]
+            })
+            .filter_map(Result::err)
             .reduce(|mut all, error| {
                 all.combine(error);
                 all
@@ -87,9 +117,22 @@ impl AccessRules {
             Some(errors) => Err(errors),
             None => Ok(Self {
                 service: service.clone(),
+                tenancy,
                 resources,
             }),
         }
+    }
+
+    /// Whether the service definition says `tenancy: required`.
+    pub fn has_tenancy(&self) -> bool {
+        self.tenancy
+    }
+
+    /// Whether the operation runs only for a session with a tenant.
+    pub fn requires_tenant(&self, guard: Guard<'_>) -> bool {
+        self.tenancy
+            && guard.caller != CallerKind::Unidentified
+            && guard.options.tenant_none.is_none()
     }
 
     pub(crate) fn guarded(&self, check: &Check) -> &GuardedResource {
@@ -100,13 +143,51 @@ impl AccessRules {
     }
 }
 
-fn check_operation(
+fn check_tenant(operation: &Operation<'_>, tenancy: bool) -> Result<()> {
+    let Guard { caller, options } = operation.guard;
+    let Some(none) = &options.tenant_none else {
+        if tenancy && caller == CallerKind::Optional {
+            return Err(Error::new(
+                operation.name.span(),
+                format!(
+                    "`{}` is OPTIONAL_AUTH, and an anonymous caller has no tenant. Add \
+                     `tenant: none` to serve callers without one, or use WITH_PERMISSIONS",
+                    operation.name
+                ),
+            ));
+        }
+        return Ok(());
+    };
+    if !tenancy {
+        return Err(Error::new(
+            none.span(),
+            "`tenant` needs `tenancy: required` in the service definition",
+        ));
+    }
+    if caller == CallerKind::Unidentified {
+        return Err(Error::new(
+            none.span(),
+            "an UNAUTHORIZED operation never has a tenant; remove `tenant`",
+        ));
+    }
+    if let Some(Access::Check(check)) = &options.access {
+        return Err(Error::new(
+            check.resource.span(),
+            "a resource belongs to a tenant, so an operation with `tenant: none` cannot check one; \
+             remove `tenant: none`, or use `access: in_handler`",
+        ));
+    }
+    Ok(())
+}
+
+fn check_access(
     operation: &Operation<'_>,
     declared: bool,
     resources: &mut [GuardedResource],
 ) -> Result<()> {
-    let Some(access) = operation.access else {
-        if declared && operation.caller != CallerKind::Unidentified {
+    let Guard { caller, options } = operation.guard;
+    let Some(access) = &options.access else {
+        if declared && caller != CallerKind::Unidentified {
             return Err(Error::new(
                 operation.name.span(),
                 format!(
@@ -128,7 +209,7 @@ fn check_operation(
             "`access` needs a `resources: { ... }` block in the service definition",
         ));
     }
-    if operation.caller == CallerKind::Unidentified {
+    if caller == CallerKind::Unidentified {
         return Err(Error::new(
             access.span(),
             "an UNAUTHORIZED operation has no caller whose access could be checked; use \
@@ -138,13 +219,11 @@ fn check_operation(
 
     match access {
         Access::InHandler(_) => Ok(()),
-        Access::PermissionOnly(word) if operation.caller == CallerKind::Optional => {
-            Err(Error::new(
-                word.span(),
-                "an OPTIONAL_AUTH operation requires no permission, so `permission_only` would \
+        Access::PermissionOnly(word) if caller == CallerKind::Optional => Err(Error::new(
+            word.span(),
+            "an OPTIONAL_AUTH operation requires no permission, so `permission_only` would \
                  let anyone in; use `resource.action(keys)` or `in_handler`",
-            ))
-        }
+        )),
         Access::PermissionOnly(_) => Ok(()),
         Access::Check(check) => {
             let Some(guarded) = resources
@@ -160,7 +239,7 @@ fn check_operation(
                 ));
             };
             check_clause(check, &guarded.resource, &operation.inputs)?;
-            guarded.allows_anonymous |= operation.caller == CallerKind::Optional;
+            guarded.allows_anonymous |= caller == CallerKind::Optional;
             Ok(())
         }
     }

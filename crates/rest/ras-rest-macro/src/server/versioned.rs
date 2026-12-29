@@ -1,12 +1,13 @@
 //! Request and response adaptation for versioned routes.
 
-use super::handlers::{context_args, enforce_access, identify_caller, tracked_handler};
+use super::handlers::{context_args, enforce_guard, identify_caller, tracked_handler};
 use super::request::{
     effective_body_limit_tokens, generate_body_extraction, generate_rest_parts_init,
     rest_canonical_args_from_parts, rest_request_part_idents,
 };
 use crate::ast::*;
 use quote::quote;
+use ras_access_codegen::Checks;
 use syn::Ident;
 
 pub(super) fn generate_legacy_handler_body(
@@ -49,7 +50,7 @@ pub(super) fn generate_legacy_handler_body(
         quote! {}
     };
 
-    // The keys come from the migrated request, which is what the handler acts on. The check
+    // The keys come from the migrated request, which is what the handler acts on. The access check
     // therefore runs after the body is read and migrated, unlike on the canonical route.
     let parameter = |name: &Ident| {
         let in_path = endpoint.path_params.iter().any(|param| param.name == *name);
@@ -59,12 +60,17 @@ pub(super) fn generate_legacy_handler_body(
             quote! { #canonical_parts_ident.query.#name }
         }
     };
-    let (access_check, resource) = enforce_access(service_def, endpoint, method, path, &parameter);
+    let Checks {
+        tenant: tenant_check,
+        access: access_check,
+        arguments: guarded,
+    } = enforce_guard(service_def, endpoint, method, path, &parameter);
 
     let tracked = tracked_handler(
         method,
         path,
         quote! {
+            #tenant_check
             #json_handling
 
             let legacy_parts: #legacy_request_ident = #legacy_parts_init;
@@ -87,7 +93,7 @@ pub(super) fn generate_legacy_handler_body(
 
             #access_check
 
-            match service.#handler_name(#context #resource #(#canonical_args),*).await {
+            match service.#handler_name(#context #guarded #(#canonical_args),*).await {
                 Ok(rest_response) => {
                     use axum::response::IntoResponse;
                     let status_code = axum::http::StatusCode::from_u16(rest_response.status)

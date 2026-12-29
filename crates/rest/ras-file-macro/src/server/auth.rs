@@ -1,7 +1,7 @@
 use crate::parser::{AuthRequirement, Endpoint, FileServiceDefinition};
 use proc_macro2::TokenStream;
 use quote::quote;
-use ras_access_codegen::{CallerExpr, Enforcement};
+use ras_access_codegen::{Checks, Enforcement};
 
 pub(super) fn generate_auth_check(auth: &AuthRequirement) -> TokenStream {
     match auth {
@@ -65,23 +65,23 @@ pub(super) fn generate_permission_check(auth: &AuthRequirement) -> TokenStream {
     }
 }
 
-/// The access check of the endpoint and the handler argument for the resource, both empty
-/// without one. Runs on the decoded `path_value`, before anything of the body is used.
-pub(super) fn generate_access_check(
+/// The tenant and access checks of the endpoint, and the handler arguments they give. They need the
+/// decoded `path_value`, and nothing of the body.
+pub(super) fn generate_guard(
     definition: &FileServiceDefinition,
     endpoint: &Endpoint,
     method: &str,
-) -> (TokenStream, TokenStream) {
+) -> Checks {
     let caller = match &endpoint.auth {
-        AuthRequirement::WithPermissions(_) => CallerExpr::User(quote! {
+        AuthRequirement::WithPermissions(_) => quote! {
             user.as_ref().expect("authenticated user exists after auth check")
-        }),
+        },
         AuthRequirement::OptionalAuth | AuthRequirement::Unauthorized => {
-            CallerExpr::Caller(quote! { &::ras_auth_core::Caller::from(user.clone()) })
+            quote! { &::ras_auth_core::Caller::from(user.clone()) }
         }
     };
     definition.access.enforce(
-        endpoint.access.as_ref(),
+        endpoint.guard(),
         Enforcement {
             runtime: &quote! { ::ras_auth_core },
             service: quote! { state.0.0 },

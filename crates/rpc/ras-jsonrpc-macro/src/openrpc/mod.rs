@@ -79,6 +79,7 @@ pub fn generate_openrpc_code(
             permission_groups: Vec<Vec<String>>,
             /// The resource and action the server checks before the handler.
             access: Option<(&'static str, &'static str)>,
+            tenant_required: bool,
             request_type_name: String,
             response_type_name: String,
             /// `None` for a `()` request, which takes no parameters.

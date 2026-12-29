@@ -1,7 +1,7 @@
 //! JSON-RPC service syntax and diagnostics.
 
 use crate::ast::*;
-use ras_access_codegen::{AccessRules, Inputs, Operation};
+use ras_access_codegen::{AccessRules, Declarations, GuardOptions, Inputs, Operation};
 use syn::{Ident, LitStr, Token, Type, parse::Parse};
 
 const DOC_COMMENT_EXPECTED: &str = "Expected doc comment in the form `/// ...`";
@@ -61,7 +61,7 @@ impl Parse for ServiceDefinition {
         let mut body_limit = None;
         let mut docs_require_auth = false;
         let mut explorer_span = None;
-        let mut resources = None;
+        let mut declarations = Declarations::default();
 
         while content.peek(Ident) {
             let field_name = content.fork().parse::<Ident>()?;
@@ -115,9 +115,7 @@ impl Parse for ServiceDefinition {
             } else if field_name == "docs_require_auth" {
                 let enabled = content.parse::<syn::LitBool>()?;
                 docs_require_auth = enabled.value();
-            } else if field_name == "resources" {
-                set_once(&mut resources, &field_name, content.parse()?)?;
-            } else {
+            } else if !declarations.parse_field(&field_name, &content)? {
                 return Err(syn::Error::new(
                     field_name.span(),
                     format!("Unknown field: {field_name}"),
@@ -158,12 +156,11 @@ impl Parse for ServiceDefinition {
 
         let access = AccessRules::new(
             &service_name,
-            resources,
+            declarations,
             methods.iter().map(|method| Operation {
                 name: &method.name,
-                caller: method.auth.caller_kind(),
                 inputs: Inputs::Request,
-                access: method.access.as_ref(),
+                guard: method.guard(),
             }),
         )?;
 
@@ -268,7 +265,7 @@ impl Parse for MethodDefinition {
         let mut version = None;
         let mut wire_name = None;
         let mut versions = Vec::new();
-        let mut access = None;
+        let mut guard_options = GuardOptions::default();
         let mut examples = Vec::new();
 
         if input.peek(syn::token::Brace) {
@@ -298,16 +295,14 @@ impl Parse for MethodDefinition {
                             }
                         }
                     }
-                    "access" => {
-                        set_once(&mut access, &field_name, content.parse()?)?;
-                    }
                     "examples" => {
                         examples = parse_examples(&content, &request_type)?;
                     }
+                    _ if guard_options.parse_option(&field_name, &content)? => {}
                     _ => {
                         return Err(syn::Error::new(
                             field_name.span(),
-                            "Expected version, wire, versions, access, or examples",
+                            "Expected version, wire, versions, access, tenant, or examples",
                         ));
                     }
                 }
@@ -327,7 +322,7 @@ impl Parse for MethodDefinition {
             version,
             wire_name,
             versions,
-            access,
+            guard_options,
             examples,
         })
     }
@@ -733,7 +728,11 @@ mod explorer_diagnostics {
                 "{ access: in_handler, access: permission_only }",
                 "`access` is given more than once",
             ),
-            (RESOURCES, "{ acess: in_handler }", "access, or examples"),
+            (
+                RESOURCES,
+                "{ acess: in_handler }",
+                "access, tenant, or examples",
+            ),
         ];
         for (fields, options, expected) in cases {
             let error = parse(fields, options).expect_err(expected).to_string();

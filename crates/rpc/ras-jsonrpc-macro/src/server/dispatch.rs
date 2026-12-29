@@ -2,7 +2,7 @@
 
 use crate::ast::*;
 use quote::quote;
-use ras_access_codegen::{CallerExpr, Enforcement};
+use ras_access_codegen::{Checks, Enforcement};
 use syn::{Ident, Type};
 
 pub(super) fn jsonrpc_method_wire_name(method: &MethodDefinition) -> String {
@@ -126,10 +126,12 @@ fn generate_jsonrpc_canonical_dispatch(
     let method_wire = jsonrpc_method_wire_name(method);
     let parse_params =
         jsonrpc_parse_params_code(&quote::format_ident!("params"), &method.request_type);
-    let (access_check, handler_call) = guarded_handler_call(service_def, method, &method_wire);
+    let (tenant_check, access_check, handler_call) =
+        guarded_handler_call(service_def, method, &method_wire);
     let handler_error = handler_error_response_code(&method_wire);
 
     let body = quote! {
+        #tenant_check
         #parse_params
         #access_check
 
@@ -150,27 +152,32 @@ fn generate_jsonrpc_canonical_dispatch(
     tracked_method_arm(&method.auth, &method_wire, body)
 }
 
-/// The access check on the canonical `params`, and the call that passes its resource on.
+/// The tenant check, the access check on the canonical `params`, and the call that passes their
+/// results on.
 ///
-/// Both come from here, for the current and the legacy methods, so that a handler call is never
-/// generated without the check in front of it.
+/// All come from here, for the current and the legacy methods, so that a handler call is never
+/// generated without the checks in front of it.
 fn guarded_handler_call(
     service_def: &ServiceDefinition,
     method: &MethodDefinition,
     method_wire: &str,
-) -> (proc_macro2::TokenStream, proc_macro2::TokenStream) {
+) -> (
+    proc_macro2::TokenStream,
+    proc_macro2::TokenStream,
+    proc_macro2::TokenStream,
+) {
     let method_name = &method.name;
     let (caller_arg, caller) = match &method.auth {
-        AuthRequirement::Unauthorized => (quote! {}, CallerExpr::Caller(quote! {})),
-        AuthRequirement::OptionalAuth => {
-            (quote! { caller, }, CallerExpr::Caller(quote! { &caller }))
-        }
-        AuthRequirement::WithPermissions(_) => {
-            (quote! { user, }, CallerExpr::User(quote! { user }))
-        }
+        AuthRequirement::Unauthorized => (quote! {}, quote! {}),
+        AuthRequirement::OptionalAuth => (quote! { caller, }, quote! { &caller }),
+        AuthRequirement::WithPermissions(_) => (quote! { user, }, quote! { user }),
     };
-    let (access_check, resource) = service_def.access.enforce(
-        method.access.as_ref(),
+    let Checks {
+        tenant,
+        access,
+        arguments,
+    } = service_def.access.enforce(
+        method.guard(),
         Enforcement {
             runtime: &quote! { ras_jsonrpc_core },
             service: quote! { self.service },
@@ -189,8 +196,9 @@ fn guarded_handler_call(
         },
     );
     (
-        access_check,
-        quote! { self.service.#method_name(#caller_arg #resource params).await },
+        tenant,
+        access,
+        quote! { self.service.#method_name(#caller_arg #arguments params).await },
     )
 }
 
@@ -252,10 +260,12 @@ fn generate_jsonrpc_legacy_dispatch(
     let legacy_params_ident = quote::format_ident!("legacy_params");
     let params_ident = quote::format_ident!("params");
     let parse_params = jsonrpc_parse_params_code(&legacy_params_ident, legacy_request_type);
-    let (access_check, handler_call) = guarded_handler_call(service_def, method, method_wire);
+    let (tenant_check, access_check, handler_call) =
+        guarded_handler_call(service_def, method, method_wire);
     let handler_error = handler_error_response_code(method_wire);
 
     let body = quote! {
+            #tenant_check
             #parse_params
 
             let #params_ident: #canonical_request_type =

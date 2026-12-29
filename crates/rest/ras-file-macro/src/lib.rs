@@ -84,7 +84,11 @@ use parser::FileServiceDefinition;
 /// block of a download, and in a `{ access: ... }` block after the response type of an upload. See
 /// the [resource access guide].
 ///
+/// With `tenancy: required` in the same place, every endpoint with a caller needs a session with a
+/// tenant, unless the same block says `tenant: none`. See the [tenancy guide].
+///
 /// [resource access guide]: https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/resource-access.md
+/// [tenancy guide]: https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/tenancy.md
 ///
 /// For `service_name: DocumentService` the macro emits `DocumentServiceTrait`,
 /// `DocumentServiceBuilder`, `DocumentServiceClient`, and per-endpoint path

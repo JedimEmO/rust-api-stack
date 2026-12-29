@@ -64,6 +64,32 @@ rest_service!({
     ]
 });
 
+jsonrpc_service!({
+    service_name: TenantNotes,
+    openrpc: true,
+    feature_gated: true,
+    tenancy: required,
+    resources: { note(text: String): [read] },
+    methods: [
+        WITH_PERMISSIONS([]) load(Note) -> Note { access: note.read(text) },
+        WITH_PERMISSIONS([]) list(()) -> Vec<Note> { access: in_handler },
+        OPTIONAL_AUTH peek(()) -> Note { access: in_handler, tenant: none },
+    ]
+});
+
+rest_service!({
+    service_name: TenantNotesRest,
+    base_path: "/tenant",
+    openapi: true,
+    feature_gated: true,
+    tenancy: required,
+    resources: { note(id: u32): [read] },
+    endpoints: [
+        GET WITH_PERMISSIONS([]) notes/{id: u32}() -> Note { access: note.read(id) },
+        GET WITH_PERMISSIONS(["admin"]) all() -> Vec<Note> { access: permission_only, tenant: none },
+    ]
+});
+
 #[cfg(test)]
 mod tests {
     use super::*;

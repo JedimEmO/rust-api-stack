@@ -4,7 +4,6 @@ use crate::{
 };
 use proc_macro2::{Ident, TokenStream};
 use quote::{quote, quote_spanned};
-use ras_access_codegen::spec_access;
 use syn::Type;
 use syn::spanned::Spanned;
 
@@ -103,7 +102,8 @@ pub(super) fn generate_endpoint_infos(
             };
             let permission_groups = permission_groups_for_spec(&endpoint.auth);
             let permission_groups_tokens = permission_groups_tokens(&permission_groups);
-            let access = spec_access(endpoint.access.as_ref());
+            let access = service_def.access.spec_access(endpoint.guard());
+            let tenant_required = service_def.access.requires_tenant(endpoint.guard());
 
             let request_schema = request_schema_tokens(endpoint.request_type.as_ref());
             let response_schema = response_schema_tokens(&endpoint.response_type);
@@ -115,26 +115,27 @@ pub(super) fn generate_endpoint_infos(
                 .map(|example| example_tokens(&service, endpoint, example, components_mod));
 
             let mut infos = vec![quote! {
-                #endpoint_info_struct_name {
-                    method: #method.to_string(),
-                    path: #path.to_string(),
-                    summary: #summary,
-                    description: #description,
-                    auth_required: #auth_required,
-                    auth_optional: #auth_optional,
-                    permissions: vec![#(#permissions.to_string()),*],
-                    permission_groups: #permission_groups_tokens,
-                    access: #access,
-                    request_schema: #request_schema,
-                    response_schema: #response_schema,
-                    path_params: vec![#(#path_params),*],
-                    query_params: vec![#(#query_params),*],
-                    examples: vec![#(#examples),*],
-                    version: #canonical_version_tokens,
-                    canonical_version: #canonical_version_tokens,
-                    canonical_path: #path.to_string(),
-                }
-            }];
+                           #endpoint_info_struct_name {
+                               method: #method.to_string(),
+                               path: #path.to_string(),
+                               summary: #summary,
+                               description: #description,
+                               auth_required: #auth_required,
+                               auth_optional: #auth_optional,
+                               permissions: vec![#(#permissions.to_string()),*],
+                               permission_groups: #permission_groups_tokens,
+                               access: #access,
+            tenant_required: #tenant_required,
+                               request_schema: #request_schema,
+                               response_schema: #response_schema,
+                               path_params: vec![#(#path_params),*],
+                               query_params: vec![#(#query_params),*],
+                               examples: vec![#(#examples),*],
+                               version: #canonical_version_tokens,
+                               canonical_version: #canonical_version_tokens,
+                               canonical_path: #path.to_string(),
+                           }
+                       }];
 
             infos.extend(endpoint.versions.iter().map(|version| {
                 let path = &version.path;
@@ -154,26 +155,27 @@ pub(super) fn generate_endpoint_infos(
                 let access = access.clone();
 
                 quote! {
-                    #endpoint_info_struct_name {
-                        method: #method.to_string(),
-                        path: #path.to_string(),
-                        summary: #summary,
-                        description: #description,
-                        auth_required: #auth_required,
-                        auth_optional: #auth_optional,
-                        permissions: vec![#(#permissions.to_string()),*],
-                        permission_groups: #permission_groups_tokens,
-                        access: #access,
-                        request_schema: #request_schema,
-                        response_schema: #response_schema,
-                        path_params: vec![#(#path_params),*],
-                        query_params: vec![#(#query_params),*],
-                        examples: Vec::new(),
-                        version: Some(#version_label.to_string()),
-                        canonical_version: Some(#canonical_version.to_string()),
-                        canonical_path: #canonical_path.to_string(),
-                    }
-                }
+                                   #endpoint_info_struct_name {
+                                       method: #method.to_string(),
+                                       path: #path.to_string(),
+                                       summary: #summary,
+                                       description: #description,
+                                       auth_required: #auth_required,
+                                       auth_optional: #auth_optional,
+                                       permissions: vec![#(#permissions.to_string()),*],
+                                       permission_groups: #permission_groups_tokens,
+                                       access: #access,
+                tenant_required: #tenant_required,
+                                       request_schema: #request_schema,
+                                       response_schema: #response_schema,
+                                       path_params: vec![#(#path_params),*],
+                                       query_params: vec![#(#query_params),*],
+                                       examples: Vec::new(),
+                                       version: Some(#version_label.to_string()),
+                                       canonical_version: Some(#canonical_version.to_string()),
+                                       canonical_path: #canonical_path.to_string(),
+                                   }
+                               }
             }));
 
             infos
@@ -279,6 +281,10 @@ pub(super) fn generate_paths(components_mod: &Ident) -> TokenStream {
                             }
                         });
                     }
+                }
+
+                if endpoint.tenant_required {
+                    operation["x-tenant-required"] = json!(true);
                 }
 
                 if let Some((resource, action)) = endpoint.access {

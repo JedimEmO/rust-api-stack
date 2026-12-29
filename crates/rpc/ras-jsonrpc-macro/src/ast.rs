@@ -1,6 +1,6 @@
 //! Parsed JSON-RPC service contract shared by parser and emitters.
 
-use ras_access_codegen::{Access, AccessRules, CallerKind};
+use ras_access_codegen::{AccessRules, CallerKind, Guard, GuardOptions};
 use syn::{Ident, Type};
 
 #[derive(Debug)]
@@ -48,8 +48,8 @@ pub(crate) struct MethodDefinition {
     pub(crate) version: Option<String>,
     pub(crate) wire_name: Option<String>,
     pub(crate) versions: Vec<MethodVersionDefinition>,
-    /// How access to the resource is decided. Covers the legacy versions as well.
-    pub(crate) access: Option<Access>,
+    /// How the method is guarded. Covers the legacy versions as well.
+    pub(crate) guard_options: GuardOptions,
     pub(crate) examples: Vec<MethodExample>,
 }
 
@@ -114,12 +114,21 @@ pub(crate) enum AuthRequirement {
     WithPermissions(Vec<Vec<String>>), // Vec of permission groups - OR between groups, AND within groups
 }
 
+impl MethodDefinition {
+    pub(crate) fn guard(&self) -> Guard<'_> {
+        Guard {
+            caller: self.auth.caller_kind(),
+            options: &self.guard_options,
+        }
+    }
+}
+
 impl AuthRequirement {
-    pub(crate) fn caller_kind(&self) -> CallerKind {
+    fn caller_kind(&self) -> CallerKind {
         match self {
             Self::Unauthorized => CallerKind::Unidentified,
             Self::OptionalAuth => CallerKind::Optional,
-            Self::WithPermissions(_) => CallerKind::Authenticated,
+            Self::WithPermissions(groups) => CallerKind::with_permissions(groups),
         }
     }
 }
