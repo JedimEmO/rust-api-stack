@@ -544,6 +544,7 @@ pub fn generate_server_code(
                 auth_provider: ::std::sync::Arc<A>,
                 require_auth: bool,
                 max_connections: ::std::option::Option<usize>,
+                caller_limits: #server::CallerLimits,
                 max_message_size: ::std::option::Option<usize>,
                 message_channel_capacity: ::std::option::Option<usize>,
                 subscription_limits: ::std::option::Option<#server::SubscriptionLimits>,
@@ -564,6 +565,7 @@ pub fn generate_server_code(
                         auth_provider: ::std::sync::Arc::new(auth_provider),
                         require_auth: true,
                         max_connections: Some(#server::service::DEFAULT_MAX_CONNECTIONS),
+                        caller_limits: ::std::default::Default::default(),
                         max_message_size: None,
                         message_channel_capacity: None,
                         subscription_limits: None,
@@ -584,6 +586,13 @@ pub fn generate_server_code(
                 /// to `DEFAULT_MAX_CONNECTIONS`; admission is atomic.
                 pub fn max_connections(mut self, max_connections: ::std::option::Option<usize>) -> Self {
                     self.max_connections = max_connections;
+                    self
+                }
+
+                /// Connections one user, and all anonymous callers together, may hold.
+                /// Defaults to 32 and 5000.
+                pub fn caller_limits(mut self, limits: #server::CallerLimits) -> Self {
+                    self.caller_limits = limits;
                     self
                 }
 
@@ -658,6 +667,7 @@ pub fn generate_server_code(
                         .auth_provider(self.auth_provider)
                         .require_auth(self.require_auth)
                         .max_connections(self.max_connections)
+                        .caller_limits(self.caller_limits)
                         .maybe_max_message_size(self.max_message_size)
                         .maybe_message_channel_capacity(self.message_channel_capacity)
                         .subscription_limits(self.subscription_limits.unwrap_or_default())

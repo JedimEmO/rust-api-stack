@@ -90,7 +90,7 @@ impl<H: MessageHandler> WebSocketHandler<H> {
             .expect("revalidation timer implies config");
         let user = match revalidation
             .auth_provider
-            .authenticate(revalidation.token.clone())
+            .authenticate_request(revalidation.token.clone(), &revalidation.extensions)
             .await
         {
             Ok(user) => user,

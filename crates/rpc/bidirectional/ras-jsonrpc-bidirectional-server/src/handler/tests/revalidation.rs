@@ -10,6 +10,7 @@ async fn revalidation_failure_closes_connection() {
         .with_auth_revalidation(AuthRevalidation {
             auth_provider: Arc::new(SequenceAuthProvider::new([])),
             token: "revoked-token".into(),
+            extensions: Default::default(),
             interval: Duration::from_secs(30),
             on_permission_change: PermissionChangePolicy::default(),
         })
@@ -36,6 +37,7 @@ async fn revalidation_success_refreshes_cached_user() {
         .with_auth_revalidation(AuthRevalidation {
             auth_provider: Arc::new(SequenceAuthProvider::new([Ok(auth_user("fresh"))])),
             token: "valid-token".into(),
+            extensions: Default::default(),
             interval: Duration::from_secs(30),
             on_permission_change: PermissionChangePolicy::default(),
         })
@@ -75,6 +77,7 @@ async fn w1_revalidation_drops_subscriptions_no_longer_authorized() {
         .with_auth_revalidation(AuthRevalidation {
             auth_provider: Arc::new(provider),
             token: "t".into(),
+            extensions: Default::default(),
             interval: Duration::from_secs(30),
             on_permission_change: PermissionChangePolicy::DropSubscriptions,
         })
@@ -144,6 +147,7 @@ async fn w1_close_policy_closes_socket_when_permissions_change() {
         .with_auth_revalidation(AuthRevalidation {
             auth_provider: Arc::new(SequenceAuthProvider::new([Ok(auth_user_with("u", &[]))])),
             token: "t".into(),
+            extensions: Default::default(),
             interval: Duration::from_secs(30),
             on_permission_change: PermissionChangePolicy::Close,
         })
@@ -188,6 +192,7 @@ async fn w1_broadcast_queued_during_revocation_window_is_not_delivered() {
         .with_auth_revalidation(AuthRevalidation {
             auth_provider: Arc::new(SequenceAuthProvider::new([Ok(auth_user_with("u", &[]))])),
             token: "t".into(),
+            extensions: Default::default(),
             interval: Duration::from_secs(30),
             on_permission_change: PermissionChangePolicy::DropSubscriptions,
         })

@@ -199,6 +199,7 @@ async fn blocked_socket_write_must_not_suspend_revocation_checks() {
         .with_auth_revalidation(AuthRevalidation {
             auth_provider: Arc::new(CountingDeny(checks.clone())),
             token: "revoked".into(),
+            extensions: Default::default(),
             interval: Duration::from_millis(10),
             on_permission_change: PermissionChangePolicy::Close,
         });
@@ -299,6 +300,7 @@ async fn a_session_that_changes_tenant_is_closed_under_every_policy() {
         .with_auth_revalidation(AuthRevalidation {
             auth_provider: provider,
             token: "token".into(),
+            extensions: Default::default(),
             interval: Duration::from_millis(10),
             on_permission_change,
         });

@@ -28,6 +28,7 @@
 //! [README]: https://github.com/JedimEmO/rust-api-stack/blob/master/crates/rpc/bidirectional/ras-jsonrpc-bidirectional-server/README.md
 //! [macro guide]: https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/macros/bidirectional-jsonrpc-service.md
 
+mod callers;
 pub mod connection;
 pub mod error;
 pub mod handler;
@@ -41,6 +42,7 @@ pub mod upgrade;
 #[path = "private.rs"]
 pub mod __private;
 
+pub use callers::{CallerLimits, CallerSlot, CallerSlots};
 pub use connection::{
     ChannelMessageSender, ConnectionContext, OutboundMessage, SubscriptionPolicy,
 };

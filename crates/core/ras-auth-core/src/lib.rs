@@ -266,8 +266,8 @@ pub trait AuthProvider: Send + Sync + 'static {
     /// are set by the server side only; a client cannot forge them the way it can a header.
     ///
     /// `extensions` is empty when the caller has no request at hand: the plain
-    /// [`authorize_request`] and [`resolve_caller`] functions, and the session
-    /// revalidation of a WebSocket connection, which runs long after the upgrade request.
+    /// [`authorize_request`] and [`resolve_caller`] functions. When a session is checked again on
+    /// an open WebSocket connection, they are those of the request that opened it.
     fn authenticate_request<'a>(
         &'a self,
         token: String,
