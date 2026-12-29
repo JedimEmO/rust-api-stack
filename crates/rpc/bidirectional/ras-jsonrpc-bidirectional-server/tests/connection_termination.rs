@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 use axum::{Router, routing::get};
 use futures::{SinkExt, StreamExt};
-use ras_auth_core::{AuthFuture, AuthProvider, AuthenticatedUser};
+use ras_auth_core::{AuthFuture, AuthProvider, AuthenticatedUser, TenantId};
 use ras_jsonrpc_bidirectional_server::{
     AuthRevalidation, ChannelMessageSender, ConnectionContext, ConnectionId,
     DefaultConnectionManager, KeepaliveConfig, MessageHandler, MessageRouter,
@@ -19,7 +19,7 @@ use ras_jsonrpc_types::{JsonRpcRequest, JsonRpcResponse};
 use std::{
     collections::HashSet,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
@@ -34,6 +34,7 @@ fn user() -> AuthenticatedUser {
     AuthenticatedUser {
         user_id: "victim".into(),
         permissions: HashSet::from(["private:read".into()]),
+        tenant: None,
         metadata: None,
     }
 }
@@ -244,6 +245,81 @@ async fn forced_disconnect_ends_a_connection_stalled_on_write() {
         finished.is_ok(),
         "a stalled write must not keep a disconnected connection alive"
     );
+}
+
+/// Issues a session in another tenant each time it is asked, with the same user and permissions.
+struct MovingTenant(AtomicUsize);
+impl AuthProvider for MovingTenant {
+    fn authenticate(&self, _: String) -> AuthFuture<'_> {
+        let tenant = format!("t{}", self.0.fetch_add(1, Ordering::SeqCst));
+        Box::pin(async move {
+            Ok(AuthenticatedUser {
+                tenant: Some(TenantId::new(tenant).unwrap()),
+                ..user()
+            })
+        })
+    }
+}
+
+/// Records the tenant a connection had when it ended.
+struct LastTenant(Arc<Mutex<Option<String>>>);
+#[async_trait]
+impl MessageHandler for LastTenant {
+    async fn handle_request(
+        &self,
+        _: JsonRpcRequest,
+        _: Arc<ConnectionContext>,
+    ) -> ServerResult<Option<JsonRpcResponse>> {
+        Ok(None)
+    }
+
+    async fn on_disconnect(
+        &self,
+        context: Arc<ConnectionContext>,
+        _: Option<String>,
+    ) -> ServerResult<()> {
+        let user = context.get_user().await.unwrap();
+        *self.0.lock().unwrap() = user.tenant.as_ref().map(ToString::to_string);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_session_that_changes_tenant_is_closed_under_every_policy() {
+    for on_permission_change in [
+        PermissionChangePolicy::Close,
+        PermissionChangePolicy::DropSubscriptions,
+    ] {
+        let provider = Arc::new(MovingTenant(AtomicUsize::new(0)));
+        let id = ConnectionId::new();
+        let (tx, rx) = mpsc::channel(1);
+        let context = Arc::new(ConnectionContext::new(
+            id,
+            ChannelMessageSender::new(id, tx),
+        ));
+        context
+            .set_user(provider.authenticate(String::new()).await.unwrap())
+            .await;
+        let last = Arc::new(Mutex::new(None));
+        let handler = WebSocketHandler::new(
+            Arc::new(LastTenant(last.clone())),
+            context.clone(),
+            rx,
+            1024,
+        )
+        .with_auth_revalidation(AuthRevalidation {
+            auth_provider: provider,
+            token: "token".into(),
+            interval: Duration::from_millis(10),
+            on_permission_change,
+        });
+        tokio::time::timeout(Duration::from_secs(1), handler.run_with_io(&mut Silent))
+            .await
+            .expect("the connection must end")
+            .unwrap();
+        assert_eq!(last.lock().unwrap().as_deref(), Some("t0"));
+        assert!(context.get_user().await.is_none());
+    }
 }
 
 /// Subscribes every connection to one topic as it connects.

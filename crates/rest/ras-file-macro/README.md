@@ -68,8 +68,8 @@ and download handlers return `ras_file_core::DownloadResponse`.
 ```toml
 [dependencies]
 ras-file-macro = "0.4"
-ras-file-core = "0.2.1"
-ras-auth-core = "0.3"
+ras-file-core = "0.3.0"
+ras-auth-core = "0.4"
 ras-transport-core = { version = "0.2", features = ["reqwest"] }
 async-trait = "0.1"
 axum = "0.8"

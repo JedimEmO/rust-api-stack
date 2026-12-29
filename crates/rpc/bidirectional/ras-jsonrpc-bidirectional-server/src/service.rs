@@ -613,6 +613,7 @@ mod tests {
                     Ok(AuthenticatedUser {
                         user_id: "test_user".to_string(),
                         permissions: HashSet::new(),
+                        tenant: None,
                         metadata: None,
                     })
                 } else {
@@ -626,6 +627,7 @@ mod tests {
         AuthenticatedUser {
             user_id: "test_user".to_string(),
             permissions: HashSet::new(),
+            tenant: None,
             metadata: None,
         }
     }

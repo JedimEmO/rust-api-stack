@@ -206,6 +206,7 @@ impl AuthProvider for FixtureAuthProvider {
                     .into_iter()
                     .map(str::to_string)
                     .collect::<HashSet<_>>(),
+                tenant: None,
                 metadata: None,
             })
         })

@@ -97,6 +97,7 @@ impl AuthProvider for DemoAuthProvider {
                     Ok(AuthenticatedUser {
                         user_id: "admin-user".to_string(),
                         permissions,
+                        tenant: None,
                         metadata: None,
                     })
                 }
@@ -107,6 +108,7 @@ impl AuthProvider for DemoAuthProvider {
                     Ok(AuthenticatedUser {
                         user_id: "regular-user".to_string(),
                         permissions,
+                        tenant: None,
                         metadata: None,
                     })
                 }
@@ -116,6 +118,7 @@ impl AuthProvider for DemoAuthProvider {
                     Ok(AuthenticatedUser {
                         user_id: "service-user".to_string(),
                         permissions,
+                        tenant: None,
                         metadata: None,
                     })
                 }

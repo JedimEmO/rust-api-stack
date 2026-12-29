@@ -45,6 +45,7 @@ impl AuthProvider for DemoAuthProvider {
             Ok(AuthenticatedUser {
                 user_id: "demo-user".to_string(),
                 permissions: HashSet::from(["user".to_string()]),
+                tenant: None,
                 metadata: None,
             })
         })

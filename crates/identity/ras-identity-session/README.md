@@ -17,7 +17,7 @@ for an OpenID Connect provider's `id_token`, see `ras-identity-oidc`.
 
 ```toml
 [dependencies]
-ras-identity-session = "0.5"
+ras-identity-session = "0.6"
 ras-identity-local = "0.3" # or another IdentityProvider
 ```
 
@@ -88,6 +88,30 @@ so one provider cannot mint another provider's users.
 If one person should keep one account across several providers,
 map these user IDs to your own account ID in your application.
 The session service does not link identities.
+
+## Sessions in a tenant
+
+A session starts without a tenant.
+`switch_tenant` exchanges it for one that is limited to a tenant,
+with the permissions your `TenantPermissions` source gives the user there:
+
+```rust
+let session_service = SessionService::new(session_config)?
+    .with_tenant_permissions(Arc::new(members));
+
+let token = session_service.switch_tenant(&token, "acme").await?;
+```
+
+The new session replaces the old one and keeps its expiry.
+A user who is not a member gets `SessionError::NotATenantMember`, whether the tenant exists or not.
+`JwtAuthProvider` hands the tenant to your handlers as `AuthenticatedUser::tenant`.
+
+Permissions are not reloaded into a token.
+When a member is removed or loses a permission, change the membership first
+and then call `end_tenant_sessions(user_id, tenant)`.
+
+The [tenancy guide](https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/tenancy.md)
+shows the services that require such a session.
 
 ## Configuration
 
@@ -285,7 +309,7 @@ HMAC signing needs none of them.
 To build on aws-lc-rs alone:
 
 ```toml
-ras-identity-session = { version = "0.5", default-features = false, features = ["aws-lc-rs"] }
+ras-identity-session = { version = "0.6", default-features = false, features = ["aws-lc-rs"] }
 ```
 
 ## Checks

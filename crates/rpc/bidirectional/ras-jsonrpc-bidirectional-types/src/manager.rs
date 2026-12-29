@@ -87,7 +87,10 @@ pub trait ConnectionManager: Send + Sync {
     /// Broadcast a message to all authenticated connections
     async fn broadcast_to_authenticated(&self, message: BidirectionalMessage) -> Result<usize>;
 
-    /// Broadcast a message to all connections with a specific permission
+    /// Broadcast a message to all connections with a specific permission.
+    ///
+    /// Leaves out the sessions that have a tenant, whose permissions count only in that tenant.
+    /// [`TenantConnectionManager`](crate::TenantConnectionManager) broadcasts to those.
     async fn broadcast_to_permission(
         &self,
         permission: &str,
@@ -388,6 +391,7 @@ mod tests {
         AuthenticatedUser {
             user_id: id.to_string(),
             permissions: perms.iter().map(|s| s.to_string()).collect(),
+            tenant: None,
             metadata: None,
         }
     }

@@ -46,7 +46,7 @@ pub type AccessResult<T> = Result<T, AccessError>;
 /// Logs a denied access check. The generated servers call this for every denial.
 ///
 /// A denial is a warning and a failed check is an error. The record names the operation, the
-/// resource type, the action and the user ID, so that repeated probing by one user is visible.
+/// resource type, the action, the user ID and the tenant, so that repeated probing by one user is visible.
 /// It leaves out the resource key, which is request input.
 pub fn log_access_denied(
     operation: &str,
@@ -55,14 +55,16 @@ pub fn log_access_denied(
     user: Option<&AuthenticatedUser>,
     error: &AccessError,
 ) {
+    let tenant = user.and_then(|user| user.tenant.as_ref());
+    let tenant = tenant.map(|tenant| sanitize_log_detail(tenant.as_str()));
     let user = user.map(|user| sanitize_log_detail(&user.user_id));
     let user = user.as_deref().unwrap_or("anonymous");
     match error {
         AccessError::Internal(detail) => {
-            tracing::error!(operation, resource, action, user, error = %detail, "access check failed");
+            tracing::error!(operation, resource, action, user, tenant, error = %detail, "access check failed");
         }
         AccessError::NotFound | AccessError::Forbidden => {
-            tracing::warn!(operation, resource, action, user, reason = %error, "access denied");
+            tracing::warn!(operation, resource, action, user, tenant, reason = %error, "access denied");
         }
     }
 }

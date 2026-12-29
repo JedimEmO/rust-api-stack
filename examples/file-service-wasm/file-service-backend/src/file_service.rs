@@ -216,6 +216,7 @@ mod tests {
         AuthenticatedUser {
             user_id: "testuser".to_string(),
             permissions: HashSet::from(["user".to_string()]),
+            tenant: None,
             metadata: None,
         }
     }

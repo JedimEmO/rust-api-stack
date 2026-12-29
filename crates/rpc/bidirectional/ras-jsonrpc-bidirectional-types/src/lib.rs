@@ -14,6 +14,7 @@
 //!   about it;
 //! - [`ConnectionManager`], for tracking connections and sending or broadcasting to them, with
 //!   helpers in [`manager::ConnectionManagerExt`];
+//! - [`TenantConnectionManager`], the connections of one tenant behind the same trait;
 //! - [`MessageSender`] and [`MessageSenderExt`], for sending on one connection;
 //! - [`BidirectionalError`] and the [`Result`] alias.
 //!
@@ -25,12 +26,14 @@
 pub mod error;
 pub mod manager;
 pub mod sender;
+pub mod tenant;
 
 pub use error::BidirectionalError;
 pub use manager::ConnectionManager;
 #[cfg(not(target_arch = "wasm32"))]
 pub use sender::WebSocketMessageSender;
 pub use sender::{MessageSender, MessageSenderExt, NoOpMessageSender};
+pub use tenant::TenantConnectionManager;
 
 mod connection;
 mod wire;

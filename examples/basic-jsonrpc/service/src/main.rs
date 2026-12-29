@@ -29,6 +29,7 @@ impl AuthProvider for MyAuthProvider {
                 Ok(AuthenticatedUser {
                     user_id: "user123".to_string(),
                     permissions,
+                    tenant: None,
                     metadata: None,
                 })
             } else if token == "admin_token" {
@@ -39,6 +40,7 @@ impl AuthProvider for MyAuthProvider {
                 Ok(AuthenticatedUser {
                     user_id: "admin123".to_string(),
                     permissions,
+                    tenant: None,
                     metadata: None,
                 })
             } else {
@@ -400,6 +402,7 @@ mod tests {
                 .iter()
                 .map(|permission| (*permission).to_string())
                 .collect(),
+            tenant: None,
             metadata: None,
         }
     }

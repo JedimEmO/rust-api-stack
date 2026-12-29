@@ -195,6 +195,7 @@ async fn send(caller: Option<&str>, method: &str, params: Value, id: Option<Valu
         let user = AuthenticatedUser {
             user_id: caller.to_string(),
             permissions: [permission.to_string()].into(),
+            tenant: None,
             metadata: None,
         };
         context.set_user(user).await;

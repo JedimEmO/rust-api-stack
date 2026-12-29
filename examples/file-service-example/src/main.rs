@@ -67,6 +67,7 @@ impl AuthProvider for DemoAuthProvider {
                     permissions: vec!["upload".to_string()]
                         .into_iter()
                         .collect::<HashSet<_>>(),
+                    tenant: None,
                     metadata: None,
                 }),
                 "admin-token" => Ok(AuthenticatedUser {
@@ -74,6 +75,7 @@ impl AuthProvider for DemoAuthProvider {
                     permissions: vec!["upload".to_string(), "admin".to_string()]
                         .into_iter()
                         .collect::<HashSet<_>>(),
+                    tenant: None,
                     metadata: None,
                 }),
                 _ => Err(AuthError::InvalidToken),
@@ -256,6 +258,7 @@ mod tests {
                 .iter()
                 .map(|permission| (*permission).to_string())
                 .collect(),
+            tenant: None,
             metadata: None,
         }
     }

@@ -32,6 +32,7 @@ impl AuthProvider for PeerBound {
                 Some(Peer(peer)) if token == "good" => Ok(AuthenticatedUser {
                     user_id: (*peer).to_string(),
                     permissions: HashSet::from(["admin".to_string()]),
+                    tenant: None,
                     metadata: None,
                 }),
                 _ => Err(AuthError::InvalidToken),

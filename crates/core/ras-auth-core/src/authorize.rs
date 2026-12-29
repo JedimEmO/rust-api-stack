@@ -232,6 +232,7 @@ mod tests {
         AuthenticatedUser {
             user_id: "u".into(),
             permissions: perms.iter().map(|p| p.to_string()).collect::<HashSet<_>>(),
+            tenant: None,
             metadata: None,
         }
     }
@@ -411,6 +412,7 @@ mod tests {
                     Some(Peer(peer)) if token == "good" => Ok(AuthenticatedUser {
                         user_id: (*peer).to_string(),
                         permissions: HashSet::new(),
+                        tenant: None,
                         metadata: None,
                     }),
                     _ => Err(AuthError::InvalidToken),

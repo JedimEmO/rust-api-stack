@@ -15,6 +15,7 @@ impl AuthProvider for SimpleAuthProvider {
                 Ok(AuthenticatedUser {
                     user_id: "testuser".to_string(),
                     permissions,
+                    tenant: None,
                     metadata: None,
                 })
             } else {

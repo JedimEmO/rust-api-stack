@@ -3355,7 +3355,7 @@ version = "0.1.1"
 
 [[package]]
 name = "ras-auth-core"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "cookie",
  "http",
@@ -3369,7 +3369,7 @@ dependencies = [
 
 [[package]]
 name = "ras-file-core"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "bytes",
  "futures-core",
@@ -3410,7 +3410,7 @@ dependencies = [
 
 [[package]]
 name = "ras-identity-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "serde",
@@ -3482,7 +3482,7 @@ dependencies = [
 
 [[package]]
 name = "ras-identity-session"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3497,12 +3497,13 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.18",
  "tokio",
+ "tracing",
  "uuid",
 ]
 
 [[package]]
 name = "ras-jsonrpc-bidirectional-client"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3561,7 +3562,7 @@ dependencies = [
 
 [[package]]
 name = "ras-jsonrpc-bidirectional-server"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -3583,7 +3584,7 @@ dependencies = [
 
 [[package]]
 name = "ras-jsonrpc-bidirectional-types"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "async-trait",
  "futures",
@@ -3600,7 +3601,7 @@ dependencies = [
 
 [[package]]
 name = "ras-jsonrpc-core"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "ras-auth-core",
  "ras-jsonrpc-types",
@@ -3675,7 +3676,7 @@ dependencies = [
 
 [[package]]
 name = "ras-observability-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "http",
@@ -3687,7 +3688,7 @@ dependencies = [
 
 [[package]]
 name = "ras-observability-otel"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -3724,7 +3725,7 @@ dependencies = [
 
 [[package]]
 name = "ras-rest-core"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "ras-auth-core",
  "ras-spec-components",

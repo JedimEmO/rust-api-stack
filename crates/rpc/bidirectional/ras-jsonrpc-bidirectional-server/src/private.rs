@@ -5,9 +5,10 @@
 //! any release.
 
 use crate::{ServerError, ServerResult};
-use ras_auth_core::AccessError;
+use ras_auth_core::{AccessError, AuthenticatedUser};
 use ras_jsonrpc_bidirectional_types::{
     BidirectionalError, BidirectionalMessage, ConnectionId, ConnectionManager, ServerNotification,
+    TenantConnectionManager,
 };
 use ras_jsonrpc_types::{HandlerErrorOutcome, JsonRpcRequest, JsonRpcResponse};
 use serde::{Serialize, de::DeserializeOwned};
@@ -19,6 +20,15 @@ pub use ras_auth_core;
 pub use ras_jsonrpc_bidirectional_types;
 pub use ras_jsonrpc_types;
 pub use serde_json;
+
+/// The connections that the session of `user` may reach: those of its tenant, or for a session
+/// without a tenant the others without one.
+pub fn tenant_connections<'a>(
+    manager: &'a dyn ConnectionManager,
+    user: Option<&'a AuthenticatedUser>,
+) -> TenantConnectionManager<'a> {
+    TenantConnectionManager::new(manager, user.and_then(|user| user.tenant.as_ref()))
+}
 
 /// Decode a request's params into the method's request type.
 ///

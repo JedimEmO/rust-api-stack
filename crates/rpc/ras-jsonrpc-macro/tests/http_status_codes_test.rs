@@ -71,6 +71,7 @@ impl AuthProvider for MockAuthProvider {
                     Ok(AuthenticatedUser {
                         user_id: "user1".to_string(),
                         permissions,
+                        tenant: None,
                         metadata: None,
                     })
                 }
@@ -80,6 +81,7 @@ impl AuthProvider for MockAuthProvider {
                     Ok(AuthenticatedUser {
                         user_id: "admin1".to_string(),
                         permissions,
+                        tenant: None,
                         metadata: None,
                     })
                 }
@@ -90,6 +92,7 @@ impl AuthProvider for MockAuthProvider {
                     Ok(AuthenticatedUser {
                         user_id: "user2".to_string(),
                         permissions,
+                        tenant: None,
                         metadata: None,
                     })
                 }

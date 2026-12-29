@@ -80,6 +80,7 @@ fn test_user_attributes_authenticated() {
         permissions: vec!["read".to_string(), "write".to_string(), "admin".to_string()]
             .into_iter()
             .collect(),
+        tenant: None,
         metadata: None,
     };
 
@@ -210,6 +211,7 @@ async fn test_usage_tracker_trait() {
     let user = AuthenticatedUser {
         user_id: "test_user".to_string(),
         permissions: vec!["read".to_string()].into_iter().collect(),
+        tenant: None,
         metadata: None,
     };
     let context = RequestContext::jsonrpc("testMethod".to_string());

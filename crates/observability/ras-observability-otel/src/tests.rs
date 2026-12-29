@@ -66,6 +66,7 @@ async fn test_otel_usage_tracker() {
         permissions: vec!["read".to_string(), "write".to_string()]
             .into_iter()
             .collect(),
+        tenant: None,
         metadata: None,
     };
 
@@ -92,6 +93,7 @@ async fn test_otel_method_duration_tracker() {
     let user = AuthenticatedUser {
         user_id: "admin".to_string(),
         permissions: vec!["admin".to_string()].into_iter().collect(),
+        tenant: None,
         metadata: None,
     };
 

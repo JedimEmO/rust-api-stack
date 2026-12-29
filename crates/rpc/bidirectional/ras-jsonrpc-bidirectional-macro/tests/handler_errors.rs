@@ -113,6 +113,7 @@ fn user() -> AuthenticatedUser {
     AuthenticatedUser {
         user_id: "u1".into(),
         permissions: HashSet::from(["user".to_string()]),
+        tenant: None,
         metadata: None,
     }
 }

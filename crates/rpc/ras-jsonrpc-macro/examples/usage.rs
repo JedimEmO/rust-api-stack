@@ -23,6 +23,7 @@ impl AuthProvider for MyAuthProvider {
                 Ok(AuthenticatedUser {
                     user_id: "test-user".to_string(),
                     permissions: ["admin".to_string()].into_iter().collect(),
+                    tenant: None,
                     metadata: None,
                 })
             } else {

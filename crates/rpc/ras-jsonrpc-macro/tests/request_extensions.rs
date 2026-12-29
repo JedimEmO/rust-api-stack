@@ -20,6 +20,7 @@ fn user(user_id: &str) -> AuthenticatedUser {
     AuthenticatedUser {
         user_id: user_id.to_string(),
         permissions: HashSet::from(["admin".to_string()]),
+        tenant: None,
         metadata: None,
     }
 }

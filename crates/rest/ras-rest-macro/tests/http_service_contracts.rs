@@ -33,6 +33,7 @@ impl AuthProvider for MockAuth {
                 Ok(AuthenticatedUser {
                     user_id: "admin".to_string(),
                     permissions,
+                    tenant: None,
                     metadata: None,
                 })
             } else {

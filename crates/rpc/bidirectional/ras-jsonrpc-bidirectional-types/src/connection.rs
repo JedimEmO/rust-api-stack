@@ -1,4 +1,4 @@
-use ras_auth_core::AuthenticatedUser;
+use ras_auth_core::{AuthenticatedUser, TenantId};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, fmt, sync::Arc};
 use uuid::Uuid;
@@ -68,7 +68,14 @@ impl ConnectionInfo {
         self.user.is_some()
     }
 
-    /// Check if the connection has a specific permission
+    /// The tenant of the connection's session, if it has one
+    pub fn tenant(&self) -> Option<&TenantId> {
+        self.user.as_ref()?.tenant.as_ref()
+    }
+
+    /// Check if the connection has a specific permission.
+    ///
+    /// The permission counts in the connection's [`tenant`](Self::tenant), when it has one.
     pub fn has_permission(&self, permission: &str) -> bool {
         self.user
             .as_ref()

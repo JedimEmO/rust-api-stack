@@ -29,6 +29,7 @@ mod tests {
         AuthenticatedUser {
             user_id: user_id.to_string(),
             permissions: [permission.to_string()].into(),
+            tenant: None,
             metadata: None,
         }
     }

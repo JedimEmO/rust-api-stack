@@ -347,6 +347,7 @@ mod tests {
                 .iter()
                 .map(|permission| (*permission).to_string())
                 .collect::<HashSet<_>>(),
+            tenant: None,
             metadata: None,
         }
     }

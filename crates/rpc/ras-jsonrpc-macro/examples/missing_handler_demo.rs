@@ -26,6 +26,7 @@ impl AuthProvider for DemoAuthProvider {
                 Ok(AuthenticatedUser {
                     user_id: "demo-user".to_string(),
                     permissions: ["user".to_string()].into_iter().collect(),
+                    tenant: None,
                     metadata: None,
                 })
             } else {

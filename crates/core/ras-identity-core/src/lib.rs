@@ -64,6 +64,23 @@ pub trait UserPermissions: Send + Sync {
     async fn get_permissions(&self, identity: &VerifiedIdentity) -> IdentityResult<Vec<String>>;
 }
 
+/// What a user may do in one tenant, for a session limited to that tenant.
+///
+/// Implement it over the store that holds the memberships.
+#[async_trait]
+pub trait TenantPermissions: Send + Sync {
+    /// The permissions of `user_id` in `tenant`, or `None` when the user is not a member.
+    ///
+    /// `user_id` is the ID the application sees, such as `local:alice`. `tenant` is what the
+    /// client asked for and may name a tenant that does not exist; answer `None` for that as well.
+    /// A member without any permission is `Some` of an empty list.
+    async fn tenant_permissions(
+        &self,
+        user_id: &str,
+        tenant: &str,
+    ) -> IdentityResult<Option<Vec<String>>>;
+}
+
 /// A default implementation that returns no permissions
 pub struct NoopPermissions;
 

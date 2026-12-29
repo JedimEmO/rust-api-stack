@@ -18,6 +18,8 @@
 //!   `WITH_PERMISSIONS([...] | [...])`.
 //! - [`AccessError`] is how a service denies access to one resource, after the permission
 //!   check has passed. [`AccessResult`] is what its `authorize_<resource>` methods return.
+//! - [`TenantId`] is the tenant of a session, and [`TenantOwned`] says which tenant a loaded
+//!   resource belongs to. Services with `tenancy: required` use both.
 //! - [`AuthTransportConfig`], [`AuthCookieConfig`] and [`CsrfConfig`] decide whether the
 //!   token arrives as a bearer header or a cookie. Cookie auth always carries a CSRF check;
 //!   the default is a double-submit cookie compared in constant time.
@@ -30,6 +32,7 @@
 
 mod access;
 mod authorize;
+mod tenant;
 mod transport;
 
 use std::collections::HashSet;
@@ -41,6 +44,9 @@ use thiserror::Error;
 
 pub use access::*;
 pub use authorize::*;
+pub use tenant::{
+    EmptyTenantId, TenantId, TenantOwned, confirm_tenant, refuse_tenant, require_tenant,
+};
 pub use transport::*;
 
 /// Maximum length of an attacker-influenced string included in a log line.
@@ -113,8 +119,20 @@ pub struct AuthenticatedUser {
     /// Unique identifier for the user.
     pub user_id: String,
 
-    /// Set of permissions granted to this user.
+    /// Set of permissions granted to this user. With a `tenant`, these are the permissions the
+    /// user has in that tenant.
     pub permissions: HashSet<String>,
+
+    /// The tenant this session is limited to, or `None` for a session without one.
+    ///
+    /// Take it from the verified credential only. A service definition with `tenancy: required`
+    /// relies on it to keep requests inside one tenant.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "tenant::serde_field"
+    )]
+    pub tenant: Option<TenantId>,
 
     /// Optional additional metadata about the user.
     pub metadata: Option<serde_json::Value>,
@@ -281,6 +299,7 @@ mod tests {
                 Ok(AuthenticatedUser {
                     user_id: "user-1".to_string(),
                     permissions: HashSet::from(["widgets:read".to_string()]),
+                    tenant: None,
                     metadata: Some(json!({ "tenant": "acme" })),
                 })
             })
@@ -304,6 +323,7 @@ mod tests {
                 .iter()
                 .map(|permission| permission.to_string())
                 .collect(),
+            tenant: None,
             metadata: Some(json!({ "tenant": "acme" })),
         }
     }

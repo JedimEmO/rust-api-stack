@@ -1,5 +1,5 @@
 use crate::{JwtClaims, SessionError};
-use ras_auth_core::{AuthError, AuthFuture, AuthProvider, AuthenticatedUser};
+use ras_auth_core::{AuthError, AuthFuture, AuthProvider};
 use ras_jwt_core::{JwtValidator, KeySource, Validation};
 use std::sync::Arc;
 
@@ -50,8 +50,8 @@ impl SessionValidator {
 
 /// An [`AuthProvider`] for services that validate session tokens through a JWKS.
 ///
-/// It maps the claims to an [`AuthenticatedUser`] exactly as
-/// [`crate::JwtAuthProvider`] does: `sub` becomes the user ID, and `permissions` and
+/// It maps the claims to a `ras_auth_core::AuthenticatedUser` exactly as
+/// [`crate::JwtAuthProvider`] does: `sub` becomes the user ID, and `permissions`, `tenant` and
 /// `metadata` are passed on.
 #[derive(Clone)]
 pub struct JwksAuthProvider {
@@ -76,11 +76,7 @@ impl AuthProvider for JwksAuthProvider {
                     SessionError::TokenExpired => AuthError::TokenExpired,
                     _ => AuthError::InvalidToken,
                 })?;
-            Ok(AuthenticatedUser {
-                user_id: claims.sub,
-                permissions: claims.permissions,
-                metadata: claims.metadata,
-            })
+            claims.try_into()
         })
     }
 }

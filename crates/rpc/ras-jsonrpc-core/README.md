@@ -30,7 +30,7 @@ The crate has no Cargo features.
 
 ```toml
 [dependencies]
-ras-jsonrpc-core = "0.3"
+ras-jsonrpc-core = "0.4"
 ```
 
 An API crate that also builds clients, including wasm clients,
@@ -68,6 +68,7 @@ users_by_token.insert(
     AuthenticatedUser {
         user_id: "admin-user".to_string(),
         permissions: HashSet::from(["admin".to_string(), "user".to_string()]),
+        tenant: None,
         metadata: None,
     },
 );

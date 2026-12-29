@@ -12,7 +12,7 @@ use that crate unless you are writing your own backend.
 
 ```toml
 [dependencies]
-ras-observability-core = "0.2"
+ras-observability-core = "0.3"
 ```
 
 ## Request context

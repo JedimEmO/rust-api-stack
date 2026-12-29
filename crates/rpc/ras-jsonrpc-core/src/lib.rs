@@ -106,6 +106,7 @@ mod tests {
         let user = AuthenticatedUser {
             user_id: "user-1".to_string(),
             permissions: HashSet::from(["widgets:read".to_string()]),
+            tenant: None,
             metadata: Some(json!({ "tenant": "demo" })),
         };
 

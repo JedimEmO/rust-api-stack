@@ -126,6 +126,7 @@ impl AuthProvider for TokenProvider {
             Ok(AuthenticatedUser {
                 user_id: token,
                 permissions,
+                tenant: None,
                 metadata: None,
             })
         })

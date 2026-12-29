@@ -1,6 +1,7 @@
 use crate::jwt::{decode_jwt, encode_jwt};
 use crate::{CLOCK_SKEW_LEEWAY_SECS, JwtClaims, SessionConfig, SessionError};
-use ras_identity_core::{IdentityError, IdentityProvider, UserPermissions};
+use ras_auth_core::sanitize_log_detail;
+use ras_identity_core::{IdentityError, IdentityProvider, TenantPermissions, UserPermissions};
 use ras_jwt_core::{JwtValidator, KeyRing, SignatureAlgorithm, Validation};
 use std::collections::HashMap;
 use std::sync::{
@@ -21,6 +22,10 @@ pub struct SessionService {
     /// Keyed by `jti`.
     active_sessions: Arc<RwLock<HashMap<String, JwtClaims>>>,
     permissions_provider: Option<Arc<dyn UserPermissions>>,
+    tenant_permissions: Option<Arc<dyn TenantPermissions>>,
+    /// Counts the calls to `end_tenant_sessions`. Changes only under the write lock of
+    /// `active_sessions`.
+    tenant_revocations: AtomicU64,
     /// Reference point for `next_lazy_cleanup`.
     created_at: Instant,
     /// Seconds since `created_at` at which the next lazy sweep is due.
@@ -76,6 +81,8 @@ impl SessionService {
             providers: Arc::new(RwLock::new(HashMap::new())),
             active_sessions: Arc::new(RwLock::new(HashMap::new())),
             permissions_provider: None,
+            tenant_permissions: None,
+            tenant_revocations: AtomicU64::new(0),
             created_at: Instant::now(),
             next_lazy_cleanup: AtomicU64::new(0),
             asymmetric: None,
@@ -123,6 +130,13 @@ impl SessionService {
 
     pub fn set_permissions_provider(&mut self, provider: Arc<dyn UserPermissions>) {
         self.permissions_provider = Some(provider);
+    }
+
+    /// Sets where [`switch_tenant`](Self::switch_tenant) looks up memberships. Without one, it
+    /// refuses every tenant.
+    pub fn with_tenant_permissions(mut self, tenants: Arc<dyn TenantPermissions>) -> Self {
+        self.tenant_permissions = Some(tenants);
+        self
     }
 
     /// Register an identity provider under its `provider_id()`.
@@ -192,6 +206,7 @@ impl SessionService {
             email: identity.email.clone(),
             display_name: identity.display_name.clone(),
             permissions: permissions.into_iter().collect(),
+            tenant: None,
             metadata: identity.metadata,
             iss: self.config.iss.clone(),
             aud: self.config.aud.clone(),
@@ -219,12 +234,84 @@ impl SessionService {
             sessions.insert(jti.clone(), claims.clone());
         }
 
-        let token = match &self.asymmetric {
-            Some(keys) => keys.ring.sign(&claims).map_err(crate::jwt_error)?,
-            None => encode_jwt(&claims, &self.config.jwt_secret, self.config.algorithm)?,
-        };
+        self.sign(&claims)
+    }
 
-        Ok(token)
+    fn sign(&self, claims: &JwtClaims) -> Result<String, SessionError> {
+        match &self.asymmetric {
+            Some(keys) => keys.ring.sign(claims).map_err(crate::jwt_error),
+            None => encode_jwt(claims, &self.config.jwt_secret, self.config.algorithm),
+        }
+    }
+
+    /// Exchanges the session of `token` for one that is limited to `tenant`.
+    ///
+    /// The new token has the same user ID and carries the permissions the user has in the tenant,
+    /// and none of those of the old session. Use it to pick a tenant after sign-in, and to change
+    /// to another one later.
+    ///
+    /// The new session replaces the old one and expires when the old one would have, so switching
+    /// cannot prolong a sign-in. When the service does not track active sessions, the old token
+    /// stays valid until it expires. A user who works in two tenants at the same time signs in
+    /// twice.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::NotATenantMember`] when the user is not a member, when the tenant does not
+    /// exist, and when no [`with_tenant_permissions`](Self::with_tenant_permissions) was set. The
+    /// old session stays as it was after any error.
+    pub async fn switch_tenant(&self, token: &str, tenant: &str) -> Result<String, SessionError> {
+        let current = self.verify_session(token).await?;
+        loop {
+            let revocations = self.tenant_revocations.load(Ordering::Acquire);
+            let permissions = self.tenant_permissions(&current.sub, tenant).await?;
+            let claims = JwtClaims {
+                jti: Uuid::new_v4().to_string(),
+                iat: unix_now(),
+                permissions: permissions.into_iter().collect(),
+                tenant: Some(tenant.to_string()),
+                ..current.clone()
+            };
+            let token = self.sign(&claims)?;
+            if !self.config.enforce_active_sessions {
+                return Ok(token);
+            }
+
+            let mut sessions = self.active_sessions.write().await;
+            // Sessions were revoked during the lookup, maybe because this membership changed. The
+            // permissions could be the old ones, so look them up again.
+            if self.tenant_revocations.load(Ordering::Acquire) != revocations {
+                continue;
+            }
+            // The session may have ended during the lookup. A session that was revoked, or already
+            // exchanged, must not live on under a new ID.
+            if sessions.remove(&current.jti).is_none() {
+                return Err(SessionError::SessionNotFound);
+            }
+            sessions.insert(claims.jti.clone(), claims);
+            return Ok(token);
+        }
+    }
+
+    async fn tenant_permissions(
+        &self,
+        user_id: &str,
+        tenant: &str,
+    ) -> Result<Vec<String>, SessionError> {
+        let permissions = match &self.tenant_permissions {
+            Some(tenants) if !tenant.is_empty() => {
+                tenants.tenant_permissions(user_id, tenant).await?
+            }
+            _ => None,
+        };
+        permissions.ok_or_else(|| {
+            tracing::warn!(
+                user = %sanitize_log_detail(user_id),
+                tenant = %sanitize_log_detail(tenant),
+                "tenant switch refused: not a member"
+            );
+            SessionError::NotATenantMember
+        })
     }
 
     pub async fn verify_session(&self, token: &str) -> Result<JwtClaims, SessionError> {
@@ -294,6 +381,22 @@ impl SessionService {
         sessions.remove(jti)
     }
 
+    /// Ends every session `user_id` has in `tenant`, and returns how many there were.
+    ///
+    /// Call it after a member was removed or lost a permission: the permissions in a token are not
+    /// reloaded. Change the membership first; a switch that is under way then sees the change.
+    ///
+    /// It needs `enforce_active_sessions`, and reaches the sessions in this process's registry. A
+    /// service that verifies through a JWKS accepts the token until it expires.
+    pub async fn end_tenant_sessions(&self, user_id: &str, tenant: &str) -> usize {
+        let mut sessions = self.active_sessions.write().await;
+        self.tenant_revocations.fetch_add(1, Ordering::AcqRel);
+        let before = sessions.len();
+        sessions
+            .retain(|_, claims| claims.sub != user_id || claims.tenant.as_deref() != Some(tenant));
+        before - sessions.len()
+    }
+
     pub async fn cleanup_expired_sessions(&self) -> usize {
         let now = unix_now();
         let mut sessions = self.active_sessions.write().await;
@@ -303,8 +406,6 @@ impl SessionService {
     }
 }
 
-/// The claim checks of `verify_session`: expiry without leeway, `iat` and `nbf` with
-/// [`CLOCK_SKEW_LEEWAY_SECS`], and the issuer and audience when one is expected.
 /// Seconds since the Unix epoch, the unit of the `exp`, `iat` and `nbf` claims.
 fn unix_now() -> i64 {
     SystemTime::now()
@@ -314,6 +415,8 @@ fn unix_now() -> i64 {
         })
 }
 
+/// The claim checks of `verify_session`: expiry without leeway, `iat` and `nbf` with
+/// [`CLOCK_SKEW_LEEWAY_SECS`], and the issuer and audience when one is expected.
 fn check_claims(
     claims: &JwtClaims,
     expected_iss: Option<&str>,
@@ -353,3 +456,6 @@ fn check_claims(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tenant_tests;

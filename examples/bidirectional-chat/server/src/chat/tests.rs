@@ -89,6 +89,7 @@ fn test_user(username: &str, permissions: &[&str]) -> AuthenticatedUser {
             .iter()
             .map(|permission| (*permission).to_string())
             .collect(),
+        tenant: None,
         metadata: Default::default(),
     }
 }

@@ -101,6 +101,7 @@ impl AuthProvider for MockAuthProvider {
                 Ok(AuthenticatedUser {
                     user_id: "user123".to_string(),
                     permissions,
+                    tenant: None,
                     metadata: Some(serde_json::json!({
                         "username": "demo_user",
                         "email": "demo@example.com"
@@ -115,6 +116,7 @@ impl AuthProvider for MockAuthProvider {
                 Ok(AuthenticatedUser {
                     user_id: "admin".to_string(),
                     permissions,
+                    tenant: None,
                     metadata: Some(serde_json::json!({
                         "username": "admin",
                         "email": "admin@example.com"

@@ -305,6 +305,7 @@ fn test_user(user_id: &str, permissions: &[&str]) -> AuthenticatedUser {
             .iter()
             .map(|permission| (*permission).to_string())
             .collect::<HashSet<_>>(),
+        tenant: None,
         metadata: None,
     }
 }

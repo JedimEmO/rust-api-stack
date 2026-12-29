@@ -464,6 +464,7 @@ impl AuthProvider for TokenAuth {
                 Ok(AuthenticatedUser {
                     user_id: "u".into(),
                     permissions: HashSet::new(),
+                    tenant: None,
                     metadata: None,
                 })
             } else {

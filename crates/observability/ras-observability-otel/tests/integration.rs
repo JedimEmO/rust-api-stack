@@ -108,6 +108,7 @@ async fn get_profile(
         permissions: vec!["read_profile".to_string(), "write_profile".to_string()]
             .into_iter()
             .collect(),
+        tenant: None,
         metadata: None,
     };
 
@@ -378,6 +379,7 @@ async fn test_high_cardinality_protection() {
         let user = AuthenticatedUser {
             user_id: format!("user-{}", i),
             permissions: vec![format!("perm-{}", i % 10)].into_iter().collect(),
+            tenant: None,
             metadata: None,
         };
 

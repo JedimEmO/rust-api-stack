@@ -15,7 +15,7 @@ keywords = ["auth", "password", "argon2", "login", "identity"]
 timing-tests = []
 
 [dependencies]
-ras-identity-core = { path = "../../core/ras-identity-core", version = "0.1.1" }
+ras-identity-core = { path = "../../core/ras-identity-core", version = "0.1.2" }
 
 async-trait = { workspace = true }
 argon2 = { workspace = true }

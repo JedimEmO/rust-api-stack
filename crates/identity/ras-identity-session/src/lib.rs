@@ -21,6 +21,9 @@
 //! a restart ends every session. Permissions are copied into the token at login and are not
 //! reloaded on verify.
 //!
+//! [`SessionService::switch_tenant`] exchanges a session for one that is limited to a tenant, with
+//! the permissions a `ras_identity_core::TenantPermissions` source gives the user there.
+//!
 //! # Cargo features
 //!
 //! - `rust-crypto` (default): asymmetric signatures from the RustCrypto crates.
@@ -94,6 +97,10 @@ pub enum SessionError {
 
     #[error("Invalid session")]
     InvalidSession,
+
+    /// The user asked for a tenant they are not a member of, or that does not exist.
+    #[error("Not a member of the tenant")]
+    NotATenantMember,
 
     #[error("Invalid session configuration: {0}")]
     InvalidConfig(String),

@@ -211,6 +211,7 @@ impl AuthProvider for Tokens {
             Ok(AuthenticatedUser {
                 user_id: token,
                 permissions: [permission.to_string()].into(),
+                tenant: None,
                 metadata: None,
             })
         })

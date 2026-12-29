@@ -1,6 +1,6 @@
 use crate::{SessionError, SessionService};
 use async_trait::async_trait;
-use ras_auth_core::{AuthError, AuthFuture, AuthProvider, AuthenticatedUser};
+use ras_auth_core::{AuthError, AuthFuture, AuthProvider};
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -27,11 +27,7 @@ impl AuthProvider for JwtAuthProvider {
                         _ => AuthError::InvalidToken,
                     })?;
 
-            Ok(AuthenticatedUser {
-                user_id: claims.sub,
-                permissions: claims.permissions,
-                metadata: claims.metadata,
-            })
+            claims.try_into()
         })
     }
 }

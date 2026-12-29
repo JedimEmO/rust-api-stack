@@ -196,6 +196,7 @@ fn auth_user(id: &str) -> ras_auth_core::AuthenticatedUser {
     ras_auth_core::AuthenticatedUser {
         user_id: id.to_string(),
         permissions: std::collections::HashSet::new(),
+        tenant: None,
         metadata: None,
     }
 }

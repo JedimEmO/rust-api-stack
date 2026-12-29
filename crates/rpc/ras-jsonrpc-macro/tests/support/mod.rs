@@ -40,6 +40,7 @@ pub fn mock_user(user_id: &str, permissions: &[&str]) -> AuthenticatedUser {
             .iter()
             .map(|p| (*p).to_string())
             .collect::<HashSet<_>>(),
+        tenant: None,
         metadata: None,
     }
 }

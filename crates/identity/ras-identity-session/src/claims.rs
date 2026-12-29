@@ -1,3 +1,4 @@
+use ras_auth_core::{AuthError, AuthenticatedUser, TenantId};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -18,9 +19,32 @@ pub struct JwtClaims {
     pub email: Option<String>,
     pub display_name: Option<String>,
     pub permissions: HashSet<String>,
+    /// The tenant the session is limited to, and that `permissions` apply in. Set by
+    /// [`SessionService::switch_tenant`](crate::SessionService::switch_tenant).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant: Option<String>,
     pub metadata: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub iss: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aud: Option<String>,
+}
+
+impl TryFrom<JwtClaims> for AuthenticatedUser {
+    type Error = AuthError;
+
+    /// The user the verified claims describe. An empty tenant makes the token invalid, rather than
+    /// a session without a tenant.
+    fn try_from(claims: JwtClaims) -> Result<Self, AuthError> {
+        Ok(Self {
+            user_id: claims.sub,
+            permissions: claims.permissions,
+            tenant: claims
+                .tenant
+                .map(TenantId::new)
+                .transpose()
+                .map_err(|_| AuthError::InvalidToken)?,
+            metadata: claims.metadata,
+        })
+    }
 }

@@ -12,7 +12,7 @@ It registers with the session service under the single ID `"oauth2"`.
 ```toml
 [dependencies]
 ras-identity-oauth2 = "0.4"
-ras-identity-session = "0.5"
+ras-identity-session = "0.6"
 ```
 
 ## Configuring a provider

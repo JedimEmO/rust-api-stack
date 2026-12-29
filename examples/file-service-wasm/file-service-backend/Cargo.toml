@@ -24,8 +24,8 @@ tokio = { workspace = true, features = ["full"] }
 tower-http = { workspace = true, features = ["cors", "fs"] }
 
 # Authentication
-ras-auth-core = { path = "../../../crates/core/ras-auth-core", version = "0.3.2" }
-ras-file-core = { path = "../../../crates/rest/ras-file-core", version = "0.2.2" }
+ras-auth-core = { path = "../../../crates/core/ras-auth-core", version = "0.4.0" }
+ras-file-core = { path = "../../../crates/rest/ras-file-core", version = "0.3.0" }
 async-trait = { workspace = true }
 
 # Error handling

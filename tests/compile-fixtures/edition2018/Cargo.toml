@@ -37,9 +37,9 @@ schemars = { workspace = true }
 # permission-manifest code, as in the example API crates.
 ras-permission-manifest = { path = "../../../crates/specs/ras-permission-manifest", version = "0.2.0" }
 
-ras-jsonrpc-core = { path = "../../../crates/rpc/ras-jsonrpc-core", version = "0.3.2", optional = true }
-ras-rest-core = { path = "../../../crates/rest/ras-rest-core", version = "0.2.2", optional = true }
-ras-auth-core = { path = "../../../crates/core/ras-auth-core", version = "0.3.2", optional = true }
+ras-jsonrpc-core = { path = "../../../crates/rpc/ras-jsonrpc-core", version = "0.4.0", optional = true }
+ras-rest-core = { path = "../../../crates/rest/ras-rest-core", version = "0.3.0", optional = true }
+ras-auth-core = { path = "../../../crates/core/ras-auth-core", version = "0.4.0", optional = true }
 ras-transport-core = { path = "../../../crates/core/ras-transport-core", version = "0.2.0", optional = true }
 axum = { workspace = true, optional = true }
 axum-extra = { workspace = true, optional = true }

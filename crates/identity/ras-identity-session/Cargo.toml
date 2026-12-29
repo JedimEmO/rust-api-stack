@@ -1,6 +1,6 @@
 [package]
 name = "ras-identity-session"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.95"
 description = "JWT session management and authentication provider implementation"
@@ -29,8 +29,8 @@ reqwest = ["reqwest-no-provider", "ras-jwt-core/reqwest"]
 reqwest-no-provider = ["ras-jwt-core/reqwest-no-provider"]
 
 [dependencies]
-ras-identity-core = { path = "../../core/ras-identity-core", version = "0.1.1" }
-ras-auth-core = { path = "../../core/ras-auth-core", version = "0.3.0" }
+ras-identity-core = { path = "../../core/ras-identity-core", version = "0.1.2" }
+ras-auth-core = { path = "../../core/ras-auth-core", version = "0.4.0" }
 ras-jwt-core = { path = "../../core/ras-jwt-core", version = "0.1.0", default-features = false }
 
 async-trait = { workspace = true }
@@ -41,6 +41,7 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
+tracing = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]

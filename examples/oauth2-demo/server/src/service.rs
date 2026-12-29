@@ -184,6 +184,7 @@ mod tests {
                 Ok(AuthenticatedUser {
                     user_id: "test_user".to_string(),
                     permissions,
+                    tenant: None,
                     metadata: None,
                 })
             })
