@@ -141,7 +141,6 @@ impl MyServiceTrait for MyServiceImpl {
         &self,
         request: SignInRequest,
     ) -> Result<SignInResponse, Box<dyn std::error::Error + Send + Sync>> {
-        println!("{request:?}");
         match request {
             SignInRequest::WithCredentials { username, password } => {
                 if username == "admin" && password == "secret" {

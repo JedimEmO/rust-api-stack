@@ -81,6 +81,10 @@ Each crate has its own version;
 - An outage of the auth provider is logged at `error`, also where a public endpoint continues with an anonymous caller.
 - `ras-identity-oidc` 0.1.1: a login started with an empty `LoginBinding::Provided` accepted a callback from any browser.
   `start_login` refuses an empty binding.
+- `bidirectional-chat`: anyone could register the name of a configured administrator that had no account yet, and got its permissions.
+- `file-service-wasm`: a signed-in user could not store files, because the user ID was refused as a folder name.
+- `oauth2-demo`: the API page inserted server responses as HTML.
+- `basic-jsonrpc`: the sign-in handler printed the password.
 - `rest-wasm-example`: any user could read and change any other user's tasks.
   The demo tokens belong to the demo users, and each task endpoint checks the owner of the list.
 

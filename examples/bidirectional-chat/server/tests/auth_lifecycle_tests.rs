@@ -29,6 +29,10 @@ struct TestChatServer {
 impl TestChatServer {
     /// Start a new test chat server
     async fn start() -> Result<Self> {
+        Self::start_with(true).await
+    }
+
+    async fn start_with(auto_create: bool) -> Result<Self> {
         let temp_dir = TempDir::new()?;
         let data_dir = temp_dir.path().join("chat_data");
 
@@ -70,7 +74,7 @@ impl TestChatServer {
                         "user".to_string(),
                     ],
                 }],
-                auto_create: true,
+                auto_create,
             },
             rate_limit: RateLimitConfig {
                 enabled: false,
@@ -229,6 +233,22 @@ async fn test_user_registration() -> Result<()> {
         .await;
 
     response.assert_status(StatusCode::CONFLICT);
+
+    server.shutdown().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_configured_admin_without_an_account_cannot_be_registered() -> Result<()> {
+    let server = TestChatServer::start_with(false).await?;
+
+    let response = server
+        .server
+        .post("/auth/register")
+        .json(&json!({ "username": "admin", "password": "attacker-password" }))
+        .await;
+    response.assert_status(StatusCode::CONFLICT);
+    assert!(server.login("admin", "attacker-password").await.is_err());
 
     server.shutdown().await;
     Ok(())

@@ -8,6 +8,7 @@ use ras_identity_local::LocalUserProvider;
 use ras_identity_session::SessionService;
 use ras_rest_core::{RestError, RestResponse, RestResult};
 use serde_json::json;
+use std::collections::HashSet;
 use std::sync::Arc;
 use tracing::{debug, info, warn};
 
@@ -21,6 +22,8 @@ pub(crate) struct ChatPermissions {
 pub(crate) struct AuthHandlers {
     pub(crate) session_service: Arc<SessionService>,
     pub(crate) identity_provider: Arc<LocalUserProvider>,
+    /// Names that carry configured permissions, and that nobody may register.
+    pub(crate) reserved_usernames: Arc<HashSet<String>>,
 }
 
 impl ChatPermissions {
@@ -93,6 +96,13 @@ impl AuthHandlers {
 
     async fn handle_register(&self, request: RegisterRequest) -> RestResult<RegisterResponse> {
         debug!("Processing registration request");
+
+        // Permissions follow the username, so a configured administrator who has no account yet
+        // must not lose the name to whoever registers it first.
+        if self.reserved_usernames.contains(&request.username) {
+            warn!(username = %request.username, "Registration of a reserved username refused");
+            return Err(RestError::conflict("Username already exists"));
+        }
 
         // Add user
         self.identity_provider

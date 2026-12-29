@@ -1249,8 +1249,10 @@ curl -X POST http://localhost:3000/api/rpc \
             const responseEl = document.getElementById(`response_${endpoint}`);
             responseEl.innerHTML = `
                 <h4>Response <span class="status-indicator ${type}">${type.toUpperCase()}</span></h4>
-                <pre style="white-space: pre-wrap; word-wrap: break-word; background: #f8f9fa; padding: 16px; border-radius: var(--border-radius); border: 1px solid var(--border-color); font-size: 12px; max-height: 400px; overflow-y: auto;">${content}</pre>
+                <pre style="white-space: pre-wrap; word-wrap: break-word; background: #f8f9fa; padding: 16px; border-radius: var(--border-radius); border: 1px solid var(--border-color); font-size: 12px; max-height: 400px; overflow-y: auto;"></pre>
             `;
+            // The response is data from the server, not markup.
+            responseEl.querySelector('pre').textContent = content;
             responseEl.classList.add('show');
         }
 

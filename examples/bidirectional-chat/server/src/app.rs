@@ -149,6 +149,14 @@ pub async fn build_application(
     let auth_handlers = AuthHandlers {
         session_service: session_service.clone(),
         identity_provider: identity_provider.clone(),
+        reserved_usernames: Arc::new(
+            config
+                .admin
+                .users
+                .iter()
+                .map(|user| user.username.clone())
+                .collect(),
+        ),
     };
 
     // Build REST service using the macro-generated builder
