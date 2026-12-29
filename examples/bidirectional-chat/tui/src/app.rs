@@ -1,12 +1,11 @@
 use crate::avatar::AvatarManager;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use bidirectional_chat_api::{
-    ChatServiceClient, ChatServiceClientBuilder, JoinRoomRequest, LeaveRoomRequest,
-    ListRoomsRequest, MessageReceivedNotification, RoomInfo, SendMessageRequest,
-    StartTypingRequest, StopTypingRequest, SystemAnnouncementNotification, UserJoinedNotification,
-    UserLeftNotification, UserStartedTypingNotification, UserStoppedTypingNotification,
+    ChatClient, ChatRoomConnection, ChatRoomIncoming, RoomEvent,
+    rest::{ChatApiClient, ChatApiClientBuilder, RoomInfo},
 };
 use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
+use ras_channel_core::{ClientError, CloseReason};
 use tokio::sync::mpsc;
 
 #[derive(Debug, Clone)]
@@ -20,11 +19,30 @@ pub struct Message {
 #[derive(Debug, Clone)]
 pub enum AppEvent {
     MessageReceived(Message),
-    UserJoined { username: String, room_id: String },
-    UserLeft { username: String, room_id: String },
-    UserStartedTyping { username: String, room_id: String },
-    UserStoppedTyping { username: String, room_id: String },
-    SystemAnnouncement { message: String },
+    UserJoined {
+        username: String,
+        room_id: String,
+    },
+    UserLeft {
+        username: String,
+        room_id: String,
+    },
+    UserStartedTyping {
+        username: String,
+        room_id: String,
+    },
+    UserStoppedTyping {
+        username: String,
+        room_id: String,
+    },
+    SystemAnnouncement {
+        message: String,
+    },
+    /// The server closed the room.
+    RoomClosed {
+        room_id: String,
+        reason: String,
+    },
     Connected,
     Disconnected,
 }
@@ -144,6 +162,13 @@ impl AppState {
                     self.push_system_message(message, room_id.clone());
                 }
             }
+            AppEvent::RoomClosed { room_id, reason } => {
+                let in_room = self.current_room.as_ref();
+                if in_room.is_some_and(|(current, _)| *current == room_id) {
+                    self.leave_room(&room_id);
+                    self.error_message = Some(reason);
+                }
+            }
             AppEvent::Connected => {
                 self.connected = true;
             }
@@ -185,168 +210,147 @@ pub fn room_index_for_key(key: char) -> Option<usize> {
     key.to_digit(10)?.checked_sub(1).map(|index| index as usize)
 }
 
-pub struct ChatClient {
-    client: Option<ChatServiceClient>,
+/// The signed-in user's side of the chat: REST calls, and one channel for the room they are in.
+pub struct ChatSession {
+    clients: Option<(ChatApiClient, ChatClient)>,
+    /// Messages for the room. Dropping the sender closes the channel, which leaves the room.
+    room: Option<mpsc::UnboundedSender<ChatRoomIncoming>>,
     event_tx: mpsc::UnboundedSender<AppEvent>,
 }
 
-impl ChatClient {
+impl ChatSession {
     pub fn new(event_tx: mpsc::UnboundedSender<AppEvent>) -> Self {
         Self {
-            client: None,
+            clients: None,
+            room: None,
             event_tx,
         }
     }
 
-    pub async fn connect(&mut self, server_url: &str, jwt_token: String) -> Result<()> {
-        let ws_url = format!(
-            "{}/ws",
-            server_url
-                .replace("http://", "ws://")
-                .replace("https://", "wss://")
-        );
-
-        let mut client = ChatServiceClientBuilder::new(ws_url)
-            .with_jwt_token(jwt_token)
+    pub fn sign_in(&mut self, server_url: &str, token: String) -> Result<()> {
+        let mut api = ChatApiClientBuilder::new(server_url)
             .build()
-            .await?;
-
-        self.setup_event_handlers(&mut client);
-
-        client.connect().await?;
-
-        self.client = Some(client);
+            .map_err(|error| anyhow::anyhow!(error))?;
+        api.set_bearer_token(Some(token.clone()));
+        let mut rooms = ChatClient::new(server_url);
+        rooms.set_bearer_token(Some(token));
+        self.clients = Some((api, rooms));
         self.event_tx.send(AppEvent::Connected)?;
-
         Ok(())
     }
 
-    fn setup_event_handlers(&self, client: &mut ChatServiceClient) {
-        let tx = self.event_tx.clone();
-        client.on_message_received(move |notification: MessageReceivedNotification| {
-            let message = Message {
-                username: notification.username,
-                text: notification.text,
-                timestamp: notification.timestamp.parse::<Timestamp>().map_or_else(
-                    |_| ZonedDateTime::now(),
-                    |at| at.to_zoned_datetime(TimeZone::system()),
-                ),
-                room_id: notification.room_id,
-            };
-            let _ = tx.send(AppEvent::MessageReceived(message));
-        });
-
-        let tx = self.event_tx.clone();
-        client.on_user_joined(move |notification: UserJoinedNotification| {
-            let _ = tx.send(AppEvent::UserJoined {
-                username: notification.username,
-                room_id: notification.room_id,
-            });
-        });
-
-        let tx = self.event_tx.clone();
-        client.on_user_left(move |notification: UserLeftNotification| {
-            let _ = tx.send(AppEvent::UserLeft {
-                username: notification.username,
-                room_id: notification.room_id,
-            });
-        });
-
-        let tx = self.event_tx.clone();
-        client.on_system_announcement(move |notification: SystemAnnouncementNotification| {
-            let _ = tx.send(AppEvent::SystemAnnouncement {
-                message: notification.message,
-            });
-        });
-
-        let tx = self.event_tx.clone();
-        client.on_user_started_typing(move |notification: UserStartedTypingNotification| {
-            let _ = tx.send(AppEvent::UserStartedTyping {
-                username: notification.username,
-                room_id: notification.room_id,
-            });
-        });
-
-        let tx = self.event_tx.clone();
-        client.on_user_stopped_typing(move |notification: UserStoppedTypingNotification| {
-            let _ = tx.send(AppEvent::UserStoppedTyping {
-                username: notification.username,
-                room_id: notification.room_id,
-            });
-        });
+    pub fn sign_out(&mut self) {
+        self.room = None;
+        if self.clients.take().is_some() {
+            let _ = self.event_tx.send(AppEvent::Disconnected);
+        }
     }
 
     pub async fn list_rooms(&self) -> Result<Vec<RoomInfo>> {
-        match &self.client {
-            Some(client) => {
-                let response = client.list_rooms(ListRoomsRequest {}).await?;
-                Ok(response.rooms)
-            }
-            None => anyhow::bail!("Not connected"),
-        }
+        let (api, _) = self.clients.as_ref().context("Not signed in")?;
+        Ok(api.get_rooms().await?.rooms)
     }
 
-    pub async fn join_room(&self, room_name: String) -> Result<(String, Vec<String>)> {
-        match &self.client {
-            Some(client) => {
-                let response = client
-                    .join_room(JoinRoomRequest {
-                        room_name: room_name.clone(),
-                    })
-                    .await?;
-                Ok((response.room_id, response.existing_users))
-            }
-            None => anyhow::bail!("Not connected"),
-        }
+    /// Enters a room, and gives the users that are there.
+    pub async fn join_room(&mut self, room_id: String) -> Result<Vec<String>> {
+        let (_, rooms) = self.clients.as_ref().context("Not signed in")?;
+        let mut connection = rooms.room(room_id.clone()).await?;
+        let users = match connection.recv().await? {
+            RoomEvent::Joined { existing_users, .. } => existing_users,
+            RoomEvent::Rejected { reason } => anyhow::bail!(reason),
+            other => anyhow::bail!("Unexpected answer: {other:?}"),
+        };
+        let (room, messages) = mpsc::unbounded_channel();
+        self.room = Some(room);
+        let events = self.event_tx.clone();
+        tokio::spawn(converse(connection, room_id, messages, events));
+        Ok(users)
     }
 
-    pub async fn leave_room(&self, room_id: String) -> Result<()> {
-        match &self.client {
-            Some(client) => {
-                client.leave_room(LeaveRoomRequest { room_id }).await?;
-                Ok(())
-            }
-            None => anyhow::bail!("Not connected"),
-        }
+    pub fn leave_room(&mut self) {
+        self.room = None;
     }
 
-    pub async fn send_message(&self, text: String) -> Result<()> {
-        match &self.client {
-            Some(client) => {
-                client.send_message(SendMessageRequest { text }).await?;
-                Ok(())
-            }
-            None => anyhow::bail!("Not connected"),
-        }
+    pub fn send(&self, message: ChatRoomIncoming) -> Result<()> {
+        let room = self.room.as_ref().context("Not in a room")?;
+        room.send(message).context("The room is closed")
     }
+}
 
-    pub async fn start_typing(&self) -> Result<()> {
-        match &self.client {
-            Some(client) => {
-                client.start_typing(StartTypingRequest {}).await?;
-                Ok(())
-            }
-            None => anyhow::bail!("Not connected"),
+/// Runs the channel of a room until one side closes it.
+async fn converse(
+    mut connection: ChatRoomConnection,
+    room_id: String,
+    mut messages: mpsc::UnboundedReceiver<ChatRoomIncoming>,
+    events: mpsc::UnboundedSender<AppEvent>,
+) {
+    let mut kicked = None;
+    let reason = loop {
+        tokio::select! {
+            biased;
+            message = messages.recv() => match message {
+                Some(message) => {
+                    // When this fails, `recv` has the reason.
+                    let _ = connection.send(message).await;
+                }
+                None => return connection.close().await,
+            },
+            event = connection.recv() => match event {
+                Ok(RoomEvent::Kicked { reason }) => kicked = Some(reason),
+                Ok(event) => {
+                    if let Some(event) = app_event(&room_id, event) {
+                        let _ = events.send(event);
+                    }
+                }
+                Err(ClientError::Closed(reason)) => break reason,
+                Err(error) => tracing::warn!("ignored an event: {error}"),
+            },
         }
-    }
+    };
+    let event = match (kicked, reason) {
+        (Some(reason), _) => AppEvent::RoomClosed {
+            room_id,
+            reason: format!("You were kicked: {reason}"),
+        },
+        (None, CloseReason::SessionEnded) => AppEvent::Disconnected,
+        (None, reason) => AppEvent::RoomClosed {
+            room_id,
+            reason: format!("The room closed: {reason}"),
+        },
+    };
+    let _ = events.send(event);
+}
 
-    pub async fn stop_typing(&self) -> Result<()> {
-        match &self.client {
-            Some(client) => {
-                client.stop_typing(StopTypingRequest {}).await?;
-                Ok(())
-            }
-            None => anyhow::bail!("Not connected"),
+/// What an event in a room means for the app.
+fn app_event(room_id: &str, event: RoomEvent) -> Option<AppEvent> {
+    let room_id = room_id.to_string();
+    Some(match event {
+        RoomEvent::Message {
+            username,
+            text,
+            timestamp,
+            ..
+        } => AppEvent::MessageReceived(Message {
+            username,
+            text,
+            timestamp: timestamp.parse::<Timestamp>().map_or_else(
+                |_| ZonedDateTime::now(),
+                |at| at.to_zoned_datetime(TimeZone::system()),
+            ),
+            room_id,
+        }),
+        RoomEvent::UserJoined { username, .. } => AppEvent::UserJoined { username, room_id },
+        RoomEvent::UserLeft { username, .. } => AppEvent::UserLeft { username, room_id },
+        RoomEvent::TypingStarted { username } => AppEvent::UserStartedTyping { username, room_id },
+        RoomEvent::TypingStopped { username } => AppEvent::UserStoppedTyping { username, room_id },
+        RoomEvent::Announcement { message, .. } | RoomEvent::Rejected { reason: message } => {
+            AppEvent::SystemAnnouncement { message }
         }
-    }
-
-    pub async fn disconnect(&mut self) -> Result<()> {
-        if let Some(client) = self.client.take() {
-            client.disconnect().await?;
-            self.event_tx.send(AppEvent::Disconnected)?;
-        }
-        Ok(())
-    }
+        RoomEvent::Refused(refusal) => AppEvent::SystemAnnouncement {
+            message: format!("The server refused a message: {:?}", refusal.reason),
+        },
+        RoomEvent::Joined { .. } | RoomEvent::Kicked { .. } => return None,
+    })
 }
 
 #[cfg(test)]
@@ -529,5 +533,126 @@ mod tests {
             app.error_message.as_deref(),
             Some("Disconnected from server")
         );
+    }
+
+    #[test]
+    fn a_room_that_the_server_closes_returns_to_the_room_list() {
+        let mut app = AppState::default();
+        app.enter_room("room-1".to_string(), "General".to_string(), Vec::new());
+        let closed = |room_id: &str| AppEvent::RoomClosed {
+            room_id: room_id.to_string(),
+            reason: "You were kicked: spam".to_string(),
+        };
+
+        // A late event of a room that was left does not end the next one.
+        app.apply_event(closed("room-0"));
+        assert!(app.current_room.is_some());
+
+        app.apply_event(closed("room-1"));
+        assert_eq!(app.screen, AppScreen::RoomList);
+        assert_eq!(app.current_room, None);
+        assert_eq!(app.error_message.as_deref(), Some("You were kicked: spam"));
+    }
+
+    #[test]
+    fn events_of_a_room_become_events_of_the_app() {
+        let username = "bob".to_string();
+        let started = RoomEvent::TypingStarted { username };
+        assert!(matches!(
+            app_event("room-1", started),
+            Some(AppEvent::UserStartedTyping { username, room_id })
+                if username == "bob" && room_id == "room-1"
+        ));
+        let reason = "A message has at most 5 characters".to_string();
+        assert!(matches!(
+            app_event("room-1", RoomEvent::Rejected { reason }),
+            Some(AppEvent::SystemAnnouncement { message }) if message.contains("at most 5")
+        ));
+    }
+
+    /// A room that repeats what it hears, until somebody says "bad".
+    struct EchoRoom;
+
+    impl bidirectional_chat_api::ChatTrait for EchoRoom {
+        async fn room(
+            &self,
+            user: &ras_auth_core::AuthenticatedUser,
+            room_id: String,
+            mut channel: bidirectional_chat_api::ChatRoomChannel,
+        ) -> ras_channel_core::ChannelResult {
+            let joined = RoomEvent::Joined {
+                room_name: room_id,
+                existing_users: vec!["bob".to_string()],
+            };
+            channel.send(joined).await?;
+            while let Some(message) = channel.recv().await {
+                let ChatRoomIncoming::Say(text) = message else {
+                    continue;
+                };
+                if text == "bad" {
+                    let reason = "language".to_string();
+                    channel.send(RoomEvent::Kicked { reason }).await?;
+                    return Ok(());
+                }
+                let echo = RoomEvent::Message {
+                    message_id: 1,
+                    username: user.user_id.clone(),
+                    text,
+                    timestamp: String::new(),
+                };
+                channel.send(echo).await?;
+            }
+            Ok(())
+        }
+    }
+
+    /// Takes the token for the name of the user.
+    struct AnyToken;
+
+    impl ras_auth_core::AuthProvider for AnyToken {
+        fn authenticate(&self, token: String) -> ras_auth_core::AuthFuture<'_> {
+            let user = ras_auth_core::AuthenticatedUser::new(token).with_permissions(["user"]);
+            Box::pin(async move { Ok(user) })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_session_talks_in_a_room_and_learns_why_it_closed() {
+        let rooms = bidirectional_chat_api::ChatBuilder::new(EchoRoom)
+            .auth_provider(AnyToken)
+            .build();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, rooms).await.unwrap() });
+
+        let (event_tx, mut events) = mpsc::unbounded_channel();
+        let mut session = ChatSession::new(event_tx);
+        assert!(session.join_room("general".to_string()).await.is_err());
+        session.sign_in(&url, "alice".to_string()).unwrap();
+        assert!(matches!(events.recv().await, Some(AppEvent::Connected)));
+
+        let users = session.join_room("general".to_string()).await.unwrap();
+        assert_eq!(users, ["bob"]);
+        let say = |text: &str| ChatRoomIncoming::Say(text.to_string());
+        session.send(say("hello")).unwrap();
+        match events.recv().await {
+            Some(AppEvent::MessageReceived(message)) => {
+                assert_eq!(
+                    (message.username.as_str(), message.text.as_str()),
+                    ("alice", "hello")
+                );
+                assert_eq!(message.room_id, "general");
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        session.send(say("bad")).unwrap();
+        match events.recv().await {
+            Some(AppEvent::RoomClosed { room_id, reason }) => {
+                assert_eq!(room_id, "general");
+                assert_eq!(reason, "You were kicked: language");
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        assert!(session.send(say("too late")).is_err());
     }
 }

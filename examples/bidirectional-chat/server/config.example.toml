@@ -124,7 +124,7 @@ login_attempts_per_hour = 20
 # - CHAT__CHAT__MAX_USERS_PER_ROOM: Maximum users per room
 #
 # Logging:
-# - RUST_LOG: Log level or a full filter, such as info,ras_jsonrpc_bidirectional_server=debug
+# - RUST_LOG: Log level or a full filter, such as info,ras_channel_core=debug
 # - CHAT__LOGGING__FORMAT: Log format
 #
 # Admin users ([[admin.users]]) cannot be set from the environment; list them in this file.

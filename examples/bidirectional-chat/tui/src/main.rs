@@ -4,8 +4,9 @@ mod avatar;
 mod ui;
 
 use anyhow::Result;
-use app::{AppEvent, AppScreen, AppState, AuthField, ChatClient, room_index_for_key};
+use app::{AppEvent, AppScreen, AppState, AuthField, ChatSession, room_index_for_key};
 use auth::AuthClient;
+use bidirectional_chat_api::ChatRoomIncoming;
 use crossterm::{
     event::{self, Event, KeyCode, KeyModifiers},
     execute,
@@ -43,7 +44,7 @@ async fn main() -> Result<()> {
 
     // Create clients
     let auth_client = AuthClient::new(server_url.clone());
-    let chat_client = Arc::new(Mutex::new(ChatClient::new(event_tx.clone())));
+    let chat_client = Arc::new(Mutex::new(ChatSession::new(event_tx.clone())));
 
     // Run the app
     let res = run_app(
@@ -72,7 +73,7 @@ async fn run_app(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     app_state: Arc<Mutex<AppState>>,
     auth_client: &AuthClient,
-    chat_client: Arc<Mutex<ChatClient>>,
+    chat_client: Arc<Mutex<ChatSession>>,
     server_url: &str,
     event_rx: &mut mpsc::UnboundedReceiver<AppEvent>,
 ) -> Result<()> {
@@ -149,9 +150,8 @@ async fn run_app(
                                     app.error_message = None;
                                     drop(app);
 
-                                    // Connect to WebSocket
                                     let mut client = chat_client.lock().await;
-                                    if let Err(e) = client.connect(server_url, token).await {
+                                    if let Err(e) = client.sign_in(server_url, token) {
                                         app_state.lock().await.error_message =
                                             Some(format!("Failed to connect: {}", e));
                                     } else {
@@ -210,7 +210,7 @@ async fn run_app(
                 AppScreen::RoomList => match key.code {
                     KeyCode::Char('q') | KeyCode::Char('Q') => {
                         let mut client = chat_client.lock().await;
-                        let _ = client.disconnect().await;
+                        client.sign_out();
                         return Ok(());
                     }
                     KeyCode::Char('r') | KeyCode::Char('R') => {
@@ -230,21 +230,15 @@ async fn run_app(
                         if let Some(index) =
                             room_index_for_key(c).filter(|&index| index < app.rooms.len())
                         {
-                            let room_name = app.rooms[index].room_name.clone();
+                            let room = app.rooms[index].clone();
                             drop(app);
 
-                            let client = chat_client.lock().await;
-                            match client.join_room(room_name.clone()).await {
-                                Ok((room_id, existing_users)) => {
+                            let mut client = chat_client.lock().await;
+                            match client.join_room(room.room_id.clone()).await {
+                                Ok(existing_users) => {
                                     let mut app = app_state.lock().await;
-                                    tracing::debug!("Existing users in room: {:?}", existing_users);
-
-                                    app.enter_room(room_id.clone(), room_name, existing_users);
-
-                                    tracing::debug!(
-                                        "Room users after join: {:?}",
-                                        app.room_users.get(&room_id)
-                                    );
+                                    app.error_message = None;
+                                    app.enter_room(room.room_id, room.room_name, existing_users);
                                 }
                                 Err(e) => {
                                     app_state.lock().await.error_message =
@@ -261,30 +255,12 @@ async fn run_app(
                 } => {
                     match key.code {
                         KeyCode::Esc => {
-                            // Stop typing if leaving room
-                            let was_typing = app.is_typing;
-                            if was_typing {
-                                app.is_typing = false;
-                                app.last_typing_time = None;
-                            }
-
-                            let room_id = chat_room_id.clone();
+                            app.is_typing = false;
+                            app.last_typing_time = None;
+                            app.leave_room(&chat_room_id);
                             drop(app);
-
-                            let client = chat_client.lock().await;
-
-                            // Send stop typing if needed
-                            if was_typing {
-                                let _ = client.stop_typing().await;
-                            }
-
-                            if let Err(e) = client.leave_room(room_id.clone()).await {
-                                app_state.lock().await.error_message =
-                                    Some(format!("Failed to leave room: {}", e));
-                            }
-
-                            let mut app = app_state.lock().await;
-                            app.leave_room(&room_id);
+                            // The server tells the others, also that the typing ended.
+                            chat_client.lock().await.leave_room();
                         }
                         KeyCode::Enter if !app.input_buffer.is_empty() => {
                             let text = app.input_buffer.clone();
@@ -297,7 +273,7 @@ async fn run_app(
                                     "quit" | "exit" => {
                                         drop(app);
                                         let mut client = chat_client.lock().await;
-                                        let _ = client.disconnect().await;
+                                        client.sign_out();
                                         return Ok(());
                                     }
                                     _ => {
@@ -312,10 +288,8 @@ async fn run_app(
                                 drop(app);
 
                                 let client = chat_client.lock().await;
-                                // Stop typing notification
-                                let _ = client.stop_typing().await;
-
-                                if let Err(e) = client.send_message(text).await {
+                                // A message ends the typing as well.
+                                if let Err(e) = client.send(ChatRoomIncoming::Say(text)) {
                                     app_state.lock().await.error_message =
                                         Some(format!("Failed to send message: {}", e));
                                 }
@@ -341,7 +315,7 @@ async fn run_app(
                                 drop(app);
 
                                 let client = chat_client.lock().await;
-                                if let Err(e) = client.start_typing().await {
+                                if let Err(e) = client.send(ChatRoomIncoming::StartTyping) {
                                     tracing::warn!("Failed to send start typing: {}", e);
                                 }
                             }
@@ -370,7 +344,7 @@ async fn run_app(
                 drop(app);
 
                 let client = chat_client.lock().await;
-                let _ = client.stop_typing().await;
+                let _ = client.send(ChatRoomIncoming::StopTyping);
             }
         }
 

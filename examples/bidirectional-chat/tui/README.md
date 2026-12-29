@@ -1,8 +1,8 @@
 # Bidirectional chat terminal client
 
 A Ratatui terminal client for the [bidirectional chat example](../README.md).
-It signs in over REST, then talks to the server through the `ChatServiceClient`
-that `jsonrpc_bidirectional_service!` generates in the [chat API crate](../api/README.md).
+It signs in and lists the rooms over REST, and talks in a room over a channel.
+The clients for both are generated in the [chat API crate](../api/README.md).
 
 ## Run
 
@@ -13,7 +13,7 @@ cargo run -p bidirectional-chat-server --locked
 cargo run -p bidirectional-chat-tui --locked
 ```
 
-The client connects to `http://localhost:3000` and opens the WebSocket at `/ws` on the same host.
+The client connects to `http://localhost:3000`.
 Set `SERVER_URL`, in the environment or in a `.env` file in the current directory, to use another server:
 
 ```env
@@ -51,12 +51,13 @@ The sidebar shows the users in the room with their cat avatars.
 When someone types, their avatar shows a speech bubble and a line at the bottom names them;
 both clear after five seconds without a keystroke.
 
-## How it uses the generated client
+## How it uses the generated clients
 
-[src/app.rs](src/app.rs) builds the client with `ChatServiceClientBuilder`, passing the JWT from the login response,
-and registers a callback for each server notification, such as `on_message_received`.
-Each callback forwards the notification to the UI loop over a channel.
-Method calls, such as `join_room` and `send_message`, are ordinary async calls with typed requests and responses.
+`ChatSession` in [src/app.rs](src/app.rs) holds a `ChatApiClient` for REST and a `ChatClient` for the rooms,
+both with the JWT from the login response.
+Entering a room opens a channel and waits for its first event.
+A task then reads the events and passes them to the UI loop, and sends what the user writes.
+When the server closes the room, the client shows why and returns to the room list.
 Login and registration in [src/auth.rs](src/auth.rs) use `reqwest` with the request and response types from the API crate.
 
 ## Checks

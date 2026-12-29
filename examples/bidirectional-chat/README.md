@@ -1,15 +1,15 @@
 # Bidirectional chat example
 
-A chat server and a terminal client that share one WebSocket connection for JSON-RPC in both directions.
-The client calls methods on the server, such as `send_message` and `join_room`,
-and the server pushes notifications back, such as `message_received` and `user_joined`.
-Both sides come from one `jsonrpc_bidirectional_service!` declaration.
+A chat server and a terminal client.
+A room is a channel over a WebSocket: opening it enters the room, and closing it leaves.
+What has a request and an answer, such as listing the rooms, goes over REST.
+One `channel_service!` and two `rest_service!` definitions describe both sides.
 
 The example has three crates:
 
-- [`api/`](api/README.md) declares the WebSocket contract and the REST login and registration contract.
+- [`api/`](api/README.md) declares the messages in a room and the REST endpoints.
 - [`server/`](server/README.md) is the Axum server, with local accounts, JWT sessions and rooms, messages and profiles saved to disk.
-- [`tui/`](tui/README.md) is a Ratatui terminal client built on the generated client.
+- [`tui/`](tui/README.md) is a Ratatui terminal client built on the generated clients.
 
 ## Run
 
@@ -19,7 +19,7 @@ Start the server:
 cargo run -p bidirectional-chat-server --locked
 ```
 
-It listens on `127.0.0.1:3000`, with the WebSocket endpoint at `ws://127.0.0.1:3000/ws`.
+It listens on `127.0.0.1:3000`.
 Chat state is saved to `./chat_data` under the directory you start it from;
 set `CHAT_DATA_DIR` to put it elsewhere.
 
@@ -48,24 +48,33 @@ cargo run -p bidirectional-chat-server --locked
 ```
 
 The terminal client has no commands for kicking users or sending announcements.
-It shows announcements, but you call `kick_user` and `broadcast_announcement` from your own client.
+It shows announcements, and you send them with `curl`; the [server README](server/README.md#moderation) has the commands.
 
 ## The protocol
 
-Client-to-server methods and the permission each one requires:
+A client enters a room by opening `rooms/{room_id}/live`, which takes the `user` permission.
+A room that does not exist is created.
+In the room the client sends:
 
-| Method | Permission |
+| Message | Meaning |
 |---|---|
-| `send_message`, `join_room`, `leave_room`, `list_rooms` | `user` |
-| `get_profile`, `update_profile` | `user` |
-| `start_typing`, `stop_typing` | `user` |
-| `kick_user` | `moderator` |
-| `broadcast_announcement` | `admin` |
+| `Say(String)` | Writes to everybody in the room. |
+| `StartTyping`, `StopTyping` | Shows or ends the typing indicator, which also ends after five seconds. |
 
-Server-to-client notifications:
-`message_received`, `user_joined`, `user_left`, `user_started_typing`, `user_stopped_typing`,
-`system_announcement`, `user_kicked`, `room_created` and `room_deleted`.
-`join_room` creates the room when it does not exist and sends `room_created`.
+The server answers with a `RoomEvent`:
+`Joined` first, with the users in the room, then `Message`, `UserJoined`, `UserLeft`,
+`TypingStarted`, `TypingStopped`, `Announcement` and `Kicked`.
+`Rejected` says that a message broke a rule of the chat, such as its length,
+and `Refused` that the server did not accept it at all.
+
+The REST endpoints:
+
+| Endpoint | Permission |
+|---|---|
+| `GET /rooms` | `user` |
+| `GET /profiles/{username}`, `PUT /profile` | `user` |
+| `POST /users/{username}/kick` | `moderator` |
+| `POST /announcements` | `admin` |
 
 Every registered user gets the `user` permission.
 Accounts listed under `[admin]` in the configuration get the permissions listed there.
@@ -73,8 +82,8 @@ Accounts listed under `[admin]` in the configuration get the permissions listed 
 ## Signing in
 
 1. The client sends the username and password to `POST /auth/login` and receives a JWT.
-2. The client opens `/ws` with the JWT in the `Authorization: Bearer` header.
-3. The server checks the JWT during the WebSocket upgrade and rejects the connection without one.
+2. The client sends the JWT with every REST request and with the request that opens a room.
+3. The server checks the JWT before the room opens, and again every 30 seconds while the user is in it.
 
 Sessions are held in server memory, so a restart signs every client out.
 

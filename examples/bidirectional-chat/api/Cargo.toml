@@ -3,7 +3,7 @@ name = "bidirectional-chat-api"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
-description = "Shared bidirectional JSON-RPC API contract for the chat example"
+description = "Shared channel and REST contract for the chat example"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/JedimEmO/rust-api-stack"
 homepage = "https://github.com/JedimEmO/rust-api-stack"
@@ -12,30 +12,19 @@ readme = "README.md"
 
 [features]
 default = []
-server = [
-    "ras-jsonrpc-bidirectional-macro/server",
-    "ras-rest-macro/server",
-    "dep:ras-jsonrpc-bidirectional-server",
-    "dep:axum",
-]
-client = [
-    "ras-jsonrpc-bidirectional-macro/client",
-    "ras-rest-macro/reqwest",
-    "reqwest",
-    "dep:ras-jsonrpc-bidirectional-client",
-]
-# Enables the generated clients' default ReqwestTransport constructor
+server = ["ras-channel-core/server", "ras-rest-macro/server", "dep:axum"]
+client = ["ras-channel-core/client", "ras-rest-macro/reqwest", "reqwest"]
+# Enables the generated REST clients' default ReqwestTransport constructor
 reqwest = ["ras-transport-core/reqwest"]
 
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
 schemars = { workspace = true }
-# For the code `rest_service!` generates in src/auth.rs.
+# For the code `rest_service!` generates.
 async-trait = { workspace = true }
-ras-jsonrpc-bidirectional-macro = { path = "../../../crates/rpc/bidirectional/ras-jsonrpc-bidirectional-macro", version = "0.5.0", default-features = false, features = ["permissions"] }
-ras-jsonrpc-bidirectional-server = { path = "../../../crates/rpc/bidirectional/ras-jsonrpc-bidirectional-server", version = "0.6.0", optional = true }
-ras-jsonrpc-bidirectional-client = { path = "../../../crates/rpc/bidirectional/ras-jsonrpc-bidirectional-client", version = "0.6.0", optional = true }
+ras-channel-core = { path = "../../../crates/channel/ras-channel-core", version = "0.1.0" }
+ras-channel-macro = { path = "../../../crates/channel/ras-channel-macro", version = "0.1.0", default-features = false, features = ["permissions"] }
 ras-permission-manifest = { path = "../../../crates/specs/ras-permission-manifest", version = "0.2.0" }
 ras-auth-core = { path = "../../../crates/core/ras-auth-core", version = "0.4.0" }
 ras-rest-core = { path = "../../../crates/rest/ras-rest-core", version = "0.3.0" }

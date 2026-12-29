@@ -4,15 +4,10 @@ use crate::{
     config::Config,
 };
 use anyhow::Result;
-use axum::{Router, routing::get};
-use bidirectional_chat_api::auth::ChatAuthServiceBuilder;
-use bidirectional_chat_api::{ChatServiceBuilder, ChatServiceHandler};
+use axum::Router;
+use bidirectional_chat_api::{ChatBuilder, auth::ChatAuthServiceBuilder, rest::ChatApiBuilder};
 use ras_identity_local::LocalUserProvider;
 use ras_identity_session::{JwtAlgorithm, JwtAuthProvider, SessionConfig, SessionService};
-use ras_jsonrpc_bidirectional_server::{
-    DefaultConnectionManager,
-    service::{BuiltWebSocketService, websocket_handler},
-};
 use std::sync::Arc;
 use tower_http::cors::CorsLayer;
 use tracing::{debug, error, info};
@@ -24,14 +19,13 @@ pub struct ApplicationDependencies {
     pub seed_development_users: bool,
 }
 
-/// The assembled router and handles for session revocation and connection management.
+/// The assembled router, and the sessions behind it.
 pub struct ChatApplication {
     pub router: Router,
     pub session_service: Arc<SessionService>,
-    pub connection_manager: Arc<DefaultConnectionManager>,
 }
 
-/// Assemble the REST and WebSocket application without binding a socket.
+/// Assemble the application without binding a socket.
 ///
 /// The supplied configuration must pass [`Config::validate`].
 pub async fn build_application(
@@ -127,23 +121,16 @@ pub async fn build_application(
     // Create JWT auth provider
     let auth_provider = Arc::new(JwtAuthProvider::new(session_service.clone()));
 
-    // Create connection manager
-    let connection_manager = Arc::new(DefaultConnectionManager::new());
-
-    // Create chat server with configuration
-    let chat_server =
-        ChatServer::new_with_rate_limit(config.chat.clone(), config.rate_limit.clone())
-            .await
-            .map_err(|e| {
-                error!("Failed to create chat server: {}", e);
-                e
-            })?;
-
-    // Build the WebSocket service around the shared connection manager, so
-    // the rest of the server can send through the same one.
-    let ws_service = ChatServiceBuilder::new(chat_server, auth_provider.as_ref().clone())
-        .require_auth(true)
-        .build_with_manager(connection_manager.clone());
+    // The rooms are channels, and the rest of the chat is REST. Both are the same server.
+    let chat_server = ChatServer::new(config.chat.clone(), config.rate_limit.clone())
+        .await
+        .inspect_err(|error| error!("Failed to create chat server: {error:#}"))?;
+    let room_router = ChatBuilder::new(chat_server.clone())
+        .auth_provider(auth_provider.as_ref().clone())
+        .build();
+    let chat_router = ChatApiBuilder::new(chat_server)
+        .auth_provider(auth_provider.as_ref().clone())
+        .build();
 
     // Create auth handlers with the shared identity provider
     let auth_handlers = AuthHandlers {
@@ -169,16 +156,6 @@ pub async fn build_application(
         .auth_provider(auth_provider.as_ref().clone())
         .build();
 
-    // Create WebSocket endpoint
-    type ChatServiceType = BuiltWebSocketService<
-        ChatServiceHandler<ChatServer, DefaultConnectionManager>,
-        JwtAuthProvider,
-        DefaultConnectionManager,
-    >;
-    let ws_router = Router::new()
-        .route("/ws", get(websocket_handler::<ChatServiceType>))
-        .with_state(ws_service);
-
     // Configure CORS based on configuration
     let cors_layer = if config.server.cors.allow_any_origin {
         CorsLayer::permissive()
@@ -193,12 +170,12 @@ pub async fn build_application(
     // Combine all routers
     let app = Router::new()
         .merge(auth_router)
-        .merge(ws_router)
+        .merge(room_router)
+        .merge(chat_router)
         .layer(cors_layer);
 
     Ok(ChatApplication {
         router: app,
         session_service,
-        connection_manager,
     })
 }
