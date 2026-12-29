@@ -11,7 +11,8 @@ how a user proves who they are, and how that proof becomes a token.
 - `ras-auth-core` defines `AuthProvider`, `AuthenticatedUser`, `AuthError`, `Caller`,
   the bearer and cookie transport helpers, and `CsrfConfig`.
 - `ras-identity-core` defines `IdentityProvider`, which verifies a login,
-  and `UserPermissions`, which maps a verified identity to permissions.
+  `UserPermissions`, which maps a verified identity to permissions,
+  and `TenantPermissions`, which says what a user may do in one tenant.
 - `ras-identity-local` verifies usernames and passwords against Argon2id hashes held in memory.
 - `ras-identity-oauth2` runs the OAuth2 authorization-code flow with PKCE, state and login-CSRF binding.
 - `ras-identity-oidc` signs in through an OpenID Connect provider:
@@ -81,6 +82,13 @@ A restart logs every user out,
 and a second instance rejects tokens the first one issued.
 Turn the setting off to accept any valid, unexpired token on any instance,
 at the cost of revocation: a token then stays valid until it expires.
+
+## Tenants
+
+`switch_tenant(token, tenant)` exchanges a session for one that is limited to a tenant,
+with the permissions the user has there.
+`end_tenant_sessions(user_id, tenant)` ends those sessions again, for instance when a member is removed.
+[Tenancy](tenancy.md) covers both, and the service definitions that require a tenant.
 
 ## Several services
 

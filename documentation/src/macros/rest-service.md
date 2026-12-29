@@ -25,8 +25,8 @@ async-trait = { version = "0.1", optional = true }
 ras-transport-core = { version = "0.2", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-ras-rest-core = { version = "0.2", optional = true }
-ras-auth-core = { version = "0.3", optional = true }
+ras-rest-core = { version = "0.3", optional = true }
+ras-auth-core = { version = "0.4", optional = true }
 axum = { version = "0.8", optional = true }
 axum-extra = { version = "0.10", features = ["query"], optional = true }
 tokio = { version = "1.0", features = ["full"], optional = true }
@@ -200,6 +200,7 @@ Service-level options go between `base_path` and `endpoints`, each followed by a
 | `require_json_content_type: <bool>` | `true` | Reject a bodied request whose `Content-Type` is not `application/json` with 415. |
 | `body_limit: <bytes>` | `2097152` (2 MiB) | Maximum request body size. |
 | `resources: { ... }` | none | Resources the server asks your service about before a handler runs; see [Resource access](../resource-access.md). |
+| `tenancy: required` | none | Limits every operation with a caller to the tenant of its session; see [Tenancy](../tenancy.md). |
 | `feature_gated: <bool>` | `false` | Gate the server and client on the API crate's own features; see [Dependencies and features](#dependencies-and-features). |
 
 > **Note:** when `serve_docs` is enabled the explorer page and `openapi.json` are
@@ -227,6 +228,7 @@ POST WITH_PERMISSIONS(["admin"]) devices/{id: String}(Telemetry) -> Ack {
 | `headers: true` | Passes the request's `axum::http::HeaderMap` to the handler. |
 | `extensions: true` | Passes the request's `axum::http::Extensions` to the handler. |
 | `access: ...` | How access to the resource is decided. Required on operations with a caller when the service declares `resources`; see [Resource access](../resource-access.md). |
+| `tenant: none` | Accepts sessions of any tenant or of none, in a service with `tenancy`; see [Tenancy](../tenancy.md). |
 | `version: label` | The current version label; see [Versioning](#versioning). |
 | `versions: [...]` | Legacy routes; see [Versioning](#versioning). |
 | `examples: [...]` | Request examples; see [Examples](#examples). |
@@ -371,7 +373,7 @@ so the implementation needs `#[async_trait::async_trait]` too.
 Each method returns `RestResult<T>`, an alias for `Result<RestResponse<T>, RestError>`.
 Arguments come in this order: the caller or user, the headers when `headers: true`,
 the extensions when `extensions: true`,
-the resource when `access` names one, the path parameters, the query parameters, and the body as `request`.
+the tenant in a service with `tenancy`, the resource when `access` names one, the path parameters, the query parameters, and the body as `request`.
 
 ```rust,ignore
 use ras_auth_core::{AuthenticatedUser, Caller};

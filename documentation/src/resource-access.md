@@ -243,6 +243,13 @@ When ownership can change while a request runs, repeat the condition in the writ
 WebSocket topics are not resources in this sense.
 [`authorize_subscribe`](macros/bidirectional-jsonrpc-service.md#topic-subscriptions) decides on those, and denies by default.
 
+## Rows of another tenant
+
+When rows belong to tenants, add `tenancy: required` to the service.
+`authorize_task` then receives the tenant of the session,
+and the server compares it with the row that comes back.
+[Tenancy](tenancy.md) describes it.
+
 ## Reviewing the operations without a check
 
 The generated API documents carry the check as `x-resource-access`, with the resource and the action.

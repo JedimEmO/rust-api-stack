@@ -17,22 +17,47 @@ Each crate has its own version;
   See the [resource access guide](documentation/src/resource-access.md).
 - The same macros write the check into OpenAPI and OpenRPC documents as `x-resource-access`,
   with the 404 response or the `-32005` error it can cause.
-- `ras-auth-core` 0.3.2: `AccessError`, `AccessResult` and `log_access_denied`.
-- `ras-rest-core` 0.2.2, `ras-file-core` 0.2.2, `ras-jsonrpc-bidirectional-server` 0.5.1:
+- The same four macros: the service field `tenancy: required` limits a service to the tenant of the caller's session.
+  Handlers and `authorize_<resource>` methods receive a `&TenantId`,
+  a session without a tenant is refused unless the operation says `tenant: none`,
+  and a resource of another tenant is answered like a missing one.
+  A WebSocket service sees only the connections and topics of the connection's tenant.
+  See the [tenancy guide](documentation/src/tenancy.md).
+- `ras-auth-core` 0.4.0: `TenantId`, `TenantOwned`, `confirm_tenant`, `require_tenant` and `refuse_tenant`.
+- `ras-identity-session` 0.6.0: `SessionService::switch_tenant` exchanges a session for one limited to a tenant,
+  `end_tenant_sessions` ends a user's sessions in one, and `with_tenant_permissions` sets where memberships come from.
+- `ras-identity-core` 0.1.2: the `TenantPermissions` trait.
+- `ras-jsonrpc-bidirectional-types` 0.5.0: `TenantConnectionManager`, the `tenant` module and `ConnectionInfo::tenant`.
+- `ras-jsonrpc-bidirectional-server` 0.6.0: `MessageHandler::scope_topic`.
+- OpenAPI and OpenRPC documents mark an operation that needs a tenant with `x-tenant-required`.
+- `ras-permission-manifest` 0.2.0: `TenantInfo`, and `PermissionManifest::tenant_exempt_operations`.
+- `multi-tenant`, an example: two tenants on one server, with tests that try every route across them.
+- `ras-auth-core` 0.4.0: `AccessError`, `AccessResult` and `log_access_denied`.
+- `ras-rest-core` 0.3.0, `ras-file-core` 0.3.0, `ras-jsonrpc-bidirectional-server` 0.6.0:
   `AccessError` converts into `RestError`, `FileError` and `ServerError`.
-- `ras-jsonrpc-core` 0.3.2: `access_error_to_rpc` and `handler_error_to_rpc`.
+- `ras-jsonrpc-core` 0.4.0: `access_error_to_rpc` and `handler_error_to_rpc`.
 - `ras-jsonrpc-types` 0.3.1: `error_codes::RESOURCE_NOT_FOUND` (`-32005`) and `JsonRpcError::resource_not_found`.
-- `ras-jsonrpc-bidirectional-server` 0.5.1: `ServerError::ResourceNotFound`.
+- `ras-jsonrpc-bidirectional-server` 0.6.0: `ServerError::ResourceNotFound`.
 - `ras-permission-manifest` 0.2.0: `AccessInfo`, and `PermissionManifest::unchecked_operations`,
   which lists the operations the generated server checks no resource for.
 - `ras-access-codegen` 0.1.0, a crate: the syntax and generated check the four macros share. It is not used directly.
 
 ### Changed
 
-- **Breaking:** `ras-permission-manifest` 0.2.0: `OperationPermissions` has a new field `access`, and `SCHEMA_VERSION` is 3.
-  A version 2 manifest still deserializes, with `access` as `Undeclared`.
+- **Breaking:** `ras-auth-core` 0.4.0: `AuthenticatedUser` has a new field `tenant`.
+  Add `tenant: None` where you construct one.
+  A token without a tenant works as before.
+- **Breaking:** the crates that expose `ras-auth-core` types move with it:
+  `ras-rest-core` 0.3.0, `ras-file-core` 0.3.0, `ras-jsonrpc-core` 0.4.0, `ras-identity-session` 0.6.0,
+  `ras-jsonrpc-bidirectional-types` 0.5.0, `ras-jsonrpc-bidirectional-server` 0.6.0, `ras-jsonrpc-bidirectional-client` 0.6.0,
+  `ras-observability-core` 0.3.0 and `ras-observability-otel` 0.3.0.
+  Bump them together.
+- **Breaking:** `ras-identity-session` 0.6.0: `JwtClaims` has a new field `tenant`, and `SessionError` a new variant `NotATenantMember`.
+- **Breaking:** `ras-permission-manifest` 0.2.0: `OperationPermissions` has new fields `access` and `tenant`, and `SCHEMA_VERSION` is 3.
+  A version 2 manifest still deserializes, with both as `Undeclared`.
   The `permissions` feature of the macros needs this version, so bump both together.
-- `ras-jsonrpc-macro` 0.5.0 generates code that needs `ras-jsonrpc-core` 0.3.2.
+- `ras-jsonrpc-macro` 0.5.0 generates code that needs `ras-jsonrpc-core` 0.4.0.
+- `ras-jsonrpc-bidirectional-server` 0.6.0 closes a connection whose token belongs to another tenant on re-validation.
 
 ### Fixed
 
@@ -41,7 +66,7 @@ Each crate has its own version;
 
 ### Documentation
 
-- A guide on [resource access](documentation/src/resource-access.md).
+- Guides on [resource access](documentation/src/resource-access.md) and [tenancy](documentation/src/tenancy.md).
 - Corrected the advice to override `AuthProvider::check_permissions` for tenant rules:
   it never sees which resource a request is about.
 

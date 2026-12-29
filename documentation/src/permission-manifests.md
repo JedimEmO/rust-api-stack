@@ -131,6 +131,7 @@ An entry looks like this:
   "wire": { "kind": "rest", "method": "POST", "path": "/api/v1/users" },
   "auth": { "type": "permissions", "any_of": [{ "all_of": ["admin"] }] },
   "access": { "type": "permission_only" },
+  "tenant": "undeclared",
   "version": null,
   "canonical_operation_id": null
 }
@@ -140,6 +141,7 @@ An entry looks like this:
 `access` says how [access to the resource](resource-access.md) is decided:
 `checked`, with the `resource` and the `action`, `in_handler`, `permission_only`,
 or `undeclared` when the definition does not say.
+`tenant` is `required` or `exempt` in a service with [`tenancy`](tenancy.md), and `undeclared` elsewhere.
 A versioned operation appears once per callable wire method or path;
 its old versions carry the `version` and point at the current operation through `canonical_operation_id`.
 The top-level `schema_version` field lets tooling check that it understands the format.
@@ -168,6 +170,8 @@ fn only_reviewed_operations_have_no_resource_check() {
 
 The list includes the operations of services that declare no `resources`,
 so it also shows how much of an existing API relies on its handlers.
+
+`tenant_exempt_operations` does the same for the operations that say `tenant: none`.
 
 ## Issuing tokens with the constants
 

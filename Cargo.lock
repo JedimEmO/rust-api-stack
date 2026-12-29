@@ -2521,6 +2521,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "multi-tenant-example"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "axum-test",
+ "ras-auth-core",
+ "ras-identity-core",
+ "ras-identity-local",
+ "ras-identity-session",
+ "ras-permission-manifest",
+ "ras-rest-core",
+ "ras-rest-macro",
+ "ras-transport-core",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
 name = "nom"
 version = "7.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

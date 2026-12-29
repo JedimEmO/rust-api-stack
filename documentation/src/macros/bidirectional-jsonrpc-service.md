@@ -22,8 +22,8 @@ and a native, TUI or browser client enables `client`.
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 ras-jsonrpc-bidirectional-macro = { version = "0.5", default-features = false }
-ras-jsonrpc-bidirectional-server = { version = "0.5", optional = true }
-ras-jsonrpc-bidirectional-client = { version = "0.5", optional = true }
+ras-jsonrpc-bidirectional-server = { version = "0.6", optional = true }
+ras-jsonrpc-bidirectional-client = { version = "0.6", optional = true }
 
 [features]
 default = []
@@ -130,6 +130,9 @@ declares what the server asks your service about before a handler runs.
 Each `client_to_server` method with a caller then takes `{ access: ... }` after its response type,
 and its handler receives the checked resource between the user and the request.
 [Resource access](../resource-access.md) covers both.
+
+`tenancy: required`, in the same place, limits calls, topics and broadcasts to the tenant of the connection's session.
+It also changes the signature of `authorize_subscribe`; see [Tenancy](../tenancy.md#websockets).
 
 Payload types must implement `Serialize` and `Deserialize`.
 With the client generated, request and response types must also implement `Debug`,

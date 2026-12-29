@@ -99,7 +99,7 @@ For the JSON-RPC example above, in a single crate:
 ```toml
 [dependencies]
 ras-jsonrpc-macro = "0.5"
-ras-jsonrpc-core = "0.3"
+ras-jsonrpc-core = "0.4"
 ras-jsonrpc-types = "0.3"
 ras-transport-core = { version = "0.2", features = ["reqwest"] }
 axum = "0.8"
@@ -137,7 +137,7 @@ The crates need Rust 1.95 or newer.
 | `ras-jsonrpc-bidirectional-server`, `-client`, `-types` | WebSocket runtime for `jsonrpc_bidirectional_service!`; the client runs natively and in WASM |
 | `ras-openrpc-types` | Rust types for the OpenRPC 1.3.2 specification |
 | `ras-permission-manifest` | A machine-readable list of the permissions each service requires |
-| `ras-access-codegen` | The `resources` and `access` syntax shared by the service macros; not used directly |
+| `ras-access-codegen` | The `resources`, `access` and `tenancy` syntax shared by the service macros; not used directly |
 | `ras-api-explorer-assets`, `ras-spec-components` | Explorer page and document-building code that the macros embed; not used directly |
 
 ## Running an example
@@ -163,6 +163,7 @@ The other examples:
 | [`bidirectional-chat`](examples/bidirectional-chat/) | WebSocket chat server with a terminal client and persistence |
 | [`file-service-example`](examples/file-service-example/) | File uploads and downloads with streaming and auth |
 | [`file-service-wasm`](examples/file-service-wasm/) | File service OpenAPI output and a TypeScript client generated from it |
+| [`multi-tenant`](examples/multi-tenant/) | Two tenants on one server, with sessions limited to a tenant |
 | [`rest-wasm-example`](examples/rest-wasm-example/) | REST OpenAPI output, per-user access checks and a TypeScript client generated from it |
 | [`wasm-ui-demo`](examples/wasm-ui-demo/) | Browser UI in Rust with Dominator and the generated JSON-RPC client |
 

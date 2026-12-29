@@ -21,6 +21,7 @@ so run one at a time unless you change the port where the server allows it.
 | [file-service-example](file-service-example/) | `file_service!` in one crate: a public download, an authenticated upload and an admin-only route | `cargo run -p file-service-example --locked` |
 | [file-service-wasm](file-service-wasm/) | `file_service!` with disk storage, generated OpenAPI and a TypeScript client sample | `cargo run -p file-service-backend --locked` |
 | [rest-wasm-example](rest-wasm-example/) | `rest_service!` with path and query parameters, authored OpenAPI examples, the API explorer and a TypeScript client sample | `cargo run -p rest-backend --locked` |
+| [multi-tenant](multi-tenant/) | `rest_service!` with `tenancy: required`, sessions limited to a tenant, and tests that try to cross the boundary on every route | `cargo run -p multi-tenant-example --locked` |
 | [wasm-ui-demo](wasm-ui-demo/) | A Dominator browser app that calls `basic-jsonrpc-service` through the generated Rust client | `basic-jsonrpc-service`, then the npm steps in its README |
 
 ## How the examples are laid out
@@ -29,7 +30,7 @@ Most examples split the service contract from its implementation.
 The contract crate (`api/`, `rest-api/` or `file-service-api/`) holds the macro call and the request and response types.
 Its `server` and `client` features choose which side the macro generates,
 so the server and a client can depend on the same crate.
-`file-service-example` keeps everything in one crate to stay short.
+`file-service-example` and `multi-tenant` keep everything in one crate to stay short.
 
 The servers that generate OpenAPI or OpenRPC documents at build time
 write them under the server crate's own `target/` directory,

@@ -1,0 +1,34 @@
+[package]
+name = "multi-tenant-example"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Runnable multi-tenant REST service example for Rust API Stack"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/JedimEmO/rust-api-stack"
+homepage = "https://github.com/JedimEmO/rust-api-stack"
+publish = false
+readme = "README.md"
+
+[dependencies]
+ras-auth-core = { path = "../../crates/core/ras-auth-core", version = "0.4.0" }
+ras-identity-core = { path = "../../crates/core/ras-identity-core", version = "0.1.2" }
+ras-identity-local = { path = "../../crates/identity/ras-identity-local", version = "0.3.0" }
+ras-identity-session = { path = "../../crates/identity/ras-identity-session", version = "0.6.0" }
+ras-permission-manifest = { path = "../../crates/specs/ras-permission-manifest", version = "0.2.0" }
+ras-rest-core = { path = "../../crates/rest/ras-rest-core", version = "0.3.0" }
+ras-rest-macro = { path = "../../crates/rest/ras-rest-macro", version = "0.5.0", default-features = false, features = ["server", "permissions"] }
+# For the generated client, which a build of the whole workspace turns on.
+ras-transport-core = { path = "../../crates/core/ras-transport-core", version = "0.2.1" }
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
+tracing-subscriber = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+axum-test = { workspace = true }

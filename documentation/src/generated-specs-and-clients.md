@@ -19,7 +19,8 @@ pub fn generate_userservice_openrpc_to_file() -> Result<(), std::io::Error>;
 
 The document includes method names, request and response schemas,
 `x-authentication`, flattened `x-permissions`, grouped `x-permission-groups`, the
-[resource check](resource-access.md) as `x-resource-access`, version
+[resource check](resource-access.md) as `x-resource-access`,
+[`x-tenant-required`](tenancy.md#reviewing-the-exemptions), version
 metadata for versioned methods, authored examples and each method's `errors`.
 It validates against the OpenRPC 1.3 meta-schema.
 
@@ -46,7 +47,8 @@ pub fn try_generate_userservice_openapi()
 
 REST operations include routes, HTTP methods, JSON schemas, bearer auth
 requirements, flattened `x-permissions`, grouped `x-permission-groups`, the
-[resource check](resource-access.md) as `x-resource-access`, and
+[resource check](resource-access.md) as `x-resource-access`,
+[`x-tenant-required`](tenancy.md#reviewing-the-exemptions), and
 authored examples, keyed by name on parameters, request body and response; see
 the [`rest_service!` guide](macros/rest-service.md#examples). REST documents
 validate against the OpenAPI 3.0 schema.

@@ -96,6 +96,7 @@ and `OPTIONAL_AUTH` and `WITH_PERMISSIONS` there are compile errors.
 Whether *this* user may use *this* task list is a second question,
 and a service definition can require an answer to it before the handler runs.
 [Resource access](resource-access.md) describes how.
+It can also require that a caller works inside one tenant; see [Tenancy](tenancy.md).
 
 ## What gets documented
 

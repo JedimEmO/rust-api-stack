@@ -24,7 +24,7 @@ schemars = "1.2"
 ras-transport-core = { version = "0.2", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-ras-jsonrpc-core = { version = "0.3", optional = true }
+ras-jsonrpc-core = { version = "0.4", optional = true }
 axum = { version = "0.8", optional = true }
 tokio = { version = "1.0", features = ["full"], optional = true }
 
@@ -155,10 +155,12 @@ These optional fields go between them:
 | `require_json_content_type: <bool>` | `true` | Reject a request whose `Content-Type` is not `application/json` with HTTP 415. |
 | `body_limit: <bytes>` | `2097152` (2 MiB) | Maximum request body size. |
 | `resources: { ... }` | none | Resources the server asks your service about before a handler runs; see [Resource access](../resource-access.md). |
+| `tenancy: required` | none | Limits every operation with a caller to the tenant of its session; see [Tenancy](../tenancy.md). |
 | `feature_gated: <bool>` | `false` | Gate the server and client on the API crate's own features; see [Dependencies and features](#dependencies-and-features). |
 
 In a service with `resources`, each method says how access is decided with `access` in its `{ ... }` block.
 The handler receives the checked resource between the user and the request.
+In a service with `tenancy`, the tenant comes right after the user, and `tenant: none` in the same block exempts a method.
 
 The `Content-Type` check runs before the body is parsed.
 A cross-origin `text/plain` POST skips the CORS preflight,
