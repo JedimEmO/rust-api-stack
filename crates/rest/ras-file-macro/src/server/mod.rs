@@ -139,6 +139,12 @@ pub fn generate_server(definition: &FileServiceDefinition) -> TokenStream {
         }
 
         fn __ras_file_error_response(error: ::ras_file_core::FileError) -> ::axum::response::Response {
+            error.log_hidden();
+            __ras_file_rejection(error)
+        }
+
+        /// The answer to an error that is already logged, as the authorization and access checks do.
+        fn __ras_file_rejection(error: ::ras_file_core::FileError) -> ::axum::response::Response {
             use ::axum::response::IntoResponse;
             let status = error.status();
             let message = error.client_message();
@@ -168,6 +174,12 @@ pub fn generate_server(definition: &FileServiceDefinition) -> TokenStream {
             use ::axum::response::IntoResponse;
             let mut builder = ::axum::response::Response::builder().status(response.status);
             let headers = builder.headers_mut().expect("response builder is valid before body");
+            // The content type is often the uploader's claim. Without this header a browser may
+            // guess another one, and run the file as a page of this origin.
+            headers.insert(
+                ::axum::http::header::X_CONTENT_TYPE_OPTIONS,
+                ::axum::http::HeaderValue::from_static("nosniff"),
+            );
             for (name, value) in response.headers.iter() {
                 headers.insert(name.clone(), value.clone());
             }

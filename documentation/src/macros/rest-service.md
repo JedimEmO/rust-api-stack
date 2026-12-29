@@ -428,6 +428,7 @@ Every error the client sees has the body `{ "error": "<message>" }`,
 whether it comes from your handler or from the framework.
 A missing or invalid credential on a `WITH_PERMISSIONS` endpoint is answered with 401,
 and a failed permission or CSRF check with 403.
+A provider that fails with `AuthError::Internal` gives 503, because the credential may be good.
 `UNAUTHORIZED` and `OPTIONAL_AUTH` endpoints ignore a credential that fails.
 
 ## Build the router

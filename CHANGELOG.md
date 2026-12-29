@@ -36,7 +36,11 @@ Each crate has its own version;
 - `ras-rest-core` 0.3.0, `ras-file-core` 0.3.0, `ras-jsonrpc-bidirectional-server` 0.6.0:
   `AccessError` converts into `RestError`, `FileError` and `ServerError`.
 - `ras-jsonrpc-core` 0.4.0: `access_error_to_rpc` and `handler_error_to_rpc`.
-- `ras-jsonrpc-types` 0.3.1: `error_codes::RESOURCE_NOT_FOUND` (`-32005`) and `JsonRpcError::resource_not_found`.
+- `ras-jsonrpc-types` 0.3.1: `error_codes::RESOURCE_NOT_FOUND` (`-32005`) and `JsonRpcError::resource_not_found`,
+  `error_codes::AUTHENTICATION_UNAVAILABLE` (`-32006`) and `JsonRpcError::authentication_unavailable`.
+- `ras-auth-core` 0.4.0: `AuthorizeError::status` and `AuthorizeError::log`.
+- `ras-file-core` 0.3.0: `FileError::log_hidden`, and `AuthorizeError` converts into `FileError`.
+- `ras-jsonrpc-core` 0.4.0: `hidden_error_to_rpc`.
 - `ras-jsonrpc-bidirectional-server` 0.6.0: `ServerError::ResourceNotFound`.
 - `ras-permission-manifest` 0.2.0: `AccessInfo`, and `PermissionManifest::unchecked_operations`,
   which lists the operations the generated server checks no resource for.
@@ -57,11 +61,24 @@ Each crate has its own version;
 - **Breaking:** `ras-permission-manifest` 0.2.0: `OperationPermissions` has new fields `access` and `tenant`, and `SCHEMA_VERSION` is 3.
   A version 2 manifest still deserializes, with both as `Undeclared`.
   The `permissions` feature of the macros needs this version, so bump both together.
-- `ras-jsonrpc-macro` 0.5.0 generates code that needs `ras-jsonrpc-core` 0.4.0.
+- **Breaking:** `ras-file-core` 0.3.0: `FileError` has a new variant `Unavailable`, answered with 503.
+- `ras-rest-macro` 0.5.0, `ras-file-macro` 0.4.0, `ras-jsonrpc-macro` 0.5.0:
+  an auth provider that fails with `AuthError::Internal` is answered with 503 instead of 401,
+  so a client no longer discards a good session during an outage.
+  JSON-RPC sends the error code `-32006`.
+- `ras-file-macro` 0.4.0: a request without a credential, to a service without an auth provider, is answered with 401 instead of 500.
+- `ras-file-macro` 0.4.0 sends `X-Content-Type-Options: nosniff` with every download, unless the handler sets that header.
+- `ras-rest-macro` 0.5.0: a request that a version migration refuses is answered with `Invalid request`.
+  The text of the migration error is logged instead of sent.
+- `ras-jsonrpc-macro` 0.5.0 generates code that needs `ras-jsonrpc-core` 0.4.0 and `ras-jsonrpc-types` 0.3.1.
 - `ras-jsonrpc-bidirectional-server` 0.6.0 closes a connection whose token belongs to another tenant on re-validation.
 
 ### Fixed
 
+- `ras-jsonrpc-macro` 0.5.0, `ras-jsonrpc-core` 0.4.0: the cause of a `-32603` answer was dropped.
+  A failed handler, access check, response encoding or response migration is logged at `error`.
+- `ras-file-macro` 0.4.0, `ras-file-core` 0.3.0: rejected requests, and the detail of `UploadFailed` and `DownloadFailed`, were not logged.
+- An outage of the auth provider is logged at `error`, also where a public endpoint continues with an anonymous caller.
 - `rest-wasm-example`: any user could read and change any other user's tasks.
   The demo tokens belong to the demo users, and each task endpoint checks the owner of the list.
 
@@ -70,6 +87,8 @@ Each crate has its own version;
 - Guides on [resource access](documentation/src/resource-access.md) and [tenancy](documentation/src/tenancy.md).
 - Corrected the advice to override `AuthProvider::check_permissions` for tenant rules:
   it never sees which resource a request is about.
+- The file service guide enables the `multipart` feature of axum, which the generated code needs,
+  and describes what happens to an upload when the client disconnects.
 
 ## 2026-12-11
 

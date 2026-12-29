@@ -108,17 +108,9 @@ pub(super) fn generate_http_methods(service_def: &ServiceDefinition) -> proc_mac
                                 ).await {
                                     Ok(_) => __ras_next.run(__ras_req).await,
                                     Err(__ras_err) => {
-                                        let __ras_status = match __ras_err {
-                                            ras_jsonrpc_core::AuthorizeError::CsrfValidationFailed
-                                            | ras_jsonrpc_core::AuthorizeError::InsufficientPermissions(_) =>
-                                                axum::http::StatusCode::FORBIDDEN,
-                                            ras_jsonrpc_core::AuthorizeError::NoAuthProvider =>
-                                                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                                            _ => axum::http::StatusCode::UNAUTHORIZED,
-                                        };
-                                        ras_jsonrpc_core::tracing::warn!(status = __ras_status.as_u16(), "explorer request rejected");
+                                        __ras_err.log();
                                         (
-                                            __ras_status,
+                                            __ras_err.status(),
                                             [("Content-Type", "application/json")],
                                             serde_json::json!({ "error": "Authentication required" }).to_string(),
                                         ).into_response()
@@ -204,6 +196,7 @@ pub(super) fn generate_http_methods(service_def: &ServiceDefinition) -> proc_mac
                                 ras_jsonrpc_types::error_codes::INSUFFICIENT_PERMISSIONS => axum::http::StatusCode::FORBIDDEN,
                                 ras_jsonrpc_types::error_codes::TOKEN_EXPIRED => axum::http::StatusCode::UNAUTHORIZED,
                                 ras_jsonrpc_types::error_codes::CSRF_VALIDATION_FAILED => axum::http::StatusCode::FORBIDDEN,
+                                ras_jsonrpc_types::error_codes::AUTHENTICATION_UNAVAILABLE => axum::http::StatusCode::SERVICE_UNAVAILABLE,
                                 _ => axum::http::StatusCode::OK, // Other JSON-RPC errors still return 200 OK
                             }
                         } else {
@@ -311,6 +304,13 @@ pub(super) fn generate_http_methods(service_def: &ServiceDefinition) -> proc_mac
                                     Err(ras_jsonrpc_core::AuthError::TokenExpired) => {
                                         Err(ras_jsonrpc_types::JsonRpcResponse::error(
                                             ras_jsonrpc_types::JsonRpcError::token_expired(),
+                                            request_id.clone(),
+                                        ))
+                                    }
+                                    Err(error @ ras_jsonrpc_core::AuthError::Internal(_)) => {
+                                        ras_jsonrpc_core::AuthorizeError::AuthenticationFailed(error).log();
+                                        Err(ras_jsonrpc_types::JsonRpcResponse::error(
+                                            ras_jsonrpc_types::JsonRpcError::authentication_unavailable(),
                                             request_id.clone(),
                                         ))
                                     }

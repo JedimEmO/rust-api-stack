@@ -3,6 +3,7 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use ras_access_codegen::{Checks, Enforcement};
 
+/// Resolves `user`, and rejects a caller that may not use the endpoint.
 pub(super) fn generate_auth_check(auth: &AuthRequirement) -> TokenStream {
     match auth {
         AuthRequirement::Unauthorized => quote! {
@@ -18,48 +19,27 @@ pub(super) fn generate_auth_check(auth: &AuthRequirement) -> TokenStream {
                     .await
                     .into_authenticated();
         },
-        AuthRequirement::WithPermissions(_) => quote! {
-            let auth_provider = match state.1.as_ref() {
-                Some(provider) => provider,
-                None => return __ras_file_error_response(::ras_file_core::FileError::Internal),
-            };
-
-            let auth_credential = match ::ras_auth_core::extract_auth_credential(&parts.headers, &state.4) {
-                Ok(credential) => credential,
-                Err(_) => return __ras_file_error_response(::ras_file_core::FileError::Unauthorized),
-            };
-
-            if ::ras_auth_core::validate_csrf_for_credential(method, &parts.headers, &auth_credential, &state.4).is_err() {
-                return __ras_file_error_response(::ras_file_core::FileError::Forbidden);
-            }
-
-            let user = match auth_provider.authenticate_request(auth_credential.token().to_string(), &parts.extensions).await {
-                Ok(user) => Some(user),
-                Err(_) => return __ras_file_error_response(::ras_file_core::FileError::Unauthorized),
-            };
-        },
-    }
-}
-
-pub(super) fn generate_permission_check(auth: &AuthRequirement) -> TokenStream {
-    match auth {
-        // Public routes (Unauthorized / OptionalAuth) have no permission gate.
-        AuthRequirement::Unauthorized | AuthRequirement::OptionalAuth => quote! {},
         AuthRequirement::WithPermissions(permission_groups) => {
             let groups = permission_groups.iter().map(|group| {
-                let perms = group.iter();
-                quote! { vec![#(#perms.to_string()),*] }
+                quote! { ::std::vec![#(::std::string::String::from(#group)),*] }
             });
-
             quote! {
-                // OR-of-AND permission check (shared ras-auth-core implementation).
-                // A group list with no non-empty groups means "any authenticated
-                // user", consistent with the REST and JSON-RPC macros.
-                let required_permission_groups: Vec<Vec<String>> = vec![#(#groups),*];
-                let authenticated_user = user.as_ref().expect("authenticated user exists after auth check");
-                if ::ras_auth_core::check_permission_groups(auth_provider.as_ref(), authenticated_user, &required_permission_groups).is_err() {
-                    return __ras_file_error_response(::ras_file_core::FileError::Forbidden);
-                }
+                // Credential, CSRF, authentication and OR-of-AND permission groups: the pipeline
+                // that the REST servers use too.
+                let user = match ::ras_auth_core::authorize_request_with_extensions(
+                    method,
+                    &parts.headers,
+                    &parts.extensions,
+                    &state.4,
+                    state.1.as_deref(),
+                    &[#(#groups),*],
+                ).await {
+                    Ok(user) => Some(user),
+                    Err(error) => {
+                        error.log();
+                        return __ras_file_rejection(error.into());
+                    }
+                };
             }
         }
     }
@@ -89,7 +69,7 @@ pub(super) fn generate_guard(
             caller,
             parameter: &|name| quote! { path_value.#name },
             request: None,
-            deny: &|error| quote! { return __ras_file_error_response(#error.into()); },
+            deny: &|error| quote! { return __ras_file_rejection(#error.into()); },
         },
     )
 }

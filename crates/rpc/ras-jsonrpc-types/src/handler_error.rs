@@ -57,7 +57,7 @@ impl std::error::Error for PublicRpcError {}
 ///
 /// JSON-RPC reserves `-32768..=-32000` for the protocol and the server, and
 /// this framework gives several of those codes meaning: the HTTP layer answers
-/// `-32001` to `-32004` with 401 or 403, and `-32005` hides a resource. A
+/// `-32001` to `-32004` with 401 or 403, `-32006` with 503, and `-32005` hides a resource. A
 /// handler may use any code outside that range, and `-32602` (invalid params)
 /// for its own validation.
 pub const fn handler_code_allowed(code: i32) -> bool {

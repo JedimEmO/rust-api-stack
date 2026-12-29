@@ -1,4 +1,4 @@
-use super::auth::{generate_auth_check, generate_guard, generate_permission_check};
+use super::auth::{generate_auth_check, generate_guard};
 use super::routes::{generate_path_extraction, handler_state_type, tracked_handler};
 use super::types::path_struct_name;
 use crate::parser::{Endpoint, FileServiceDefinition};
@@ -16,7 +16,6 @@ pub(super) fn generate_download_handler(
     let path = endpoint.path.value();
     let path_struct = path_struct_name(&definition.service_name, endpoint);
     let auth = generate_auth_check(&endpoint.auth);
-    let permission_check = generate_permission_check(&endpoint.auth);
     let path_extraction = generate_path_extraction(&endpoint.path_params, &path_struct);
     let Checks {
         tenant: tenant_check,
@@ -61,7 +60,6 @@ pub(super) fn generate_download_handler(
             let (mut parts, _body) = req.into_parts();
 
             #auth
-            #permission_check
 
             #tracked
         }

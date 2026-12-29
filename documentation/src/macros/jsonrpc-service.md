@@ -307,7 +307,7 @@ convert it to a `PublicRpcError` to forward it on purpose.
 Use any code outside `-32768..=-32000`, the range JSON-RPC reserves,
 or `-32602` for your own validation failures.
 Any other reserved code is logged and replaced by `-32603`,
-because several of them carry meaning here: the HTTP layer answers `-32001` to `-32004` with 401 or 403,
+because several of them carry meaning here: the HTTP layer answers `-32001` to `-32004` with 401 or 403 and `-32006` with 503,
 and `-32005` hides a resource.
 A public error is sent with HTTP 200, like other JSON-RPC errors.
 The generated Rust client returns it as `TransportError::JsonRpc { code, message, data }`.
@@ -328,6 +328,7 @@ The generated server answers with these codes:
 | `-32003` | `Token expired` | The auth provider reported an expired token. | 401 |
 | `-32004` | `CSRF validation failed` | A cookie credential without a valid CSRF token. | 403 |
 | `-32005` | `Resource not found` | A resource check answered `NotFound`. | 200 |
+| `-32006` | `Authentication unavailable` | The auth provider failed with `AuthError::Internal`, so the credential may be good. | 503 |
 
 A credential that is present but invalid is rejected only for `WITH_PERMISSIONS` methods.
 `UNAUTHORIZED` and `OPTIONAL_AUTH` methods ignore it, as public REST and file routes do.
@@ -337,7 +338,7 @@ Malformed bodies and auth rejections are logged server-side through `tracing`.
 
 A request without an `id` member is a notification.
 The server runs the handler and sends no JSON-RPC response:
-the HTTP answer is `204 No Content`, or the 401 or 403 status of an auth rejection.
+the HTTP answer is `204 No Content`, or the 401, 403 or 503 status of an auth rejection.
 `"id": null` is an ordinary request, answered with a null `id`.
 Batch requests, a JSON array of calls, are not supported.
 

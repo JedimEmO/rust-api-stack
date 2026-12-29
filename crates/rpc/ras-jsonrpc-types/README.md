@@ -74,6 +74,7 @@ An error response to a request whose id could not be read, such as a parse error
 | -32003 | `TOKEN_EXPIRED` | `token_expired()` | `Token expired` |
 | -32004 | `CSRF_VALIDATION_FAILED` | `csrf_validation_failed()` | `CSRF validation failed` |
 | -32005 | `RESOURCE_NOT_FOUND` | `resource_not_found()` | `Resource not found` |
+| -32006 | `AUTHENTICATION_UNAVAILABLE` | `authentication_unavailable()` | `Authentication unavailable` |
 
 The first five are the codes JSON-RPC 2.0 defines.
 The other four are this project's codes for authentication and CSRF failures,

@@ -58,11 +58,14 @@ struct ThingCompat;
 impl ras_rest_core::VersionMigration<HooksPostV2ThingsV1Request, HooksPostV2ThingsV2Request>
     for ThingCompat
 {
-    type Error = std::convert::Infallible;
+    type Error = Unmigratable;
 
     fn migrate(
         value: HooksPostV2ThingsV1Request,
     ) -> Result<HooksPostV2ThingsV2Request, Self::Error> {
+        if value.body.title == "refused" {
+            return Err(Unmigratable);
+        }
         Ok(HooksPostV2ThingsV2Request {
             path: HooksPostV2ThingsV2Path {},
             query: HooksPostV2ThingsV2Query {},
@@ -249,6 +252,18 @@ async fn a_failed_response_migration_is_recorded_as_a_failure() {
             completed("POST /v1/things", None, false),
         ]
     );
+}
+
+#[tokio::test]
+async fn a_failed_request_migration_does_not_tell_the_client_why() {
+    let (server, _) = server();
+    let response = server
+        .post("/api/v1/things")
+        .json(&json!({ "title": "refused" }))
+        .expect_failure()
+        .await;
+    response.assert_status_bad_request();
+    response.assert_json(&json!({ "error": "Invalid request" }));
 }
 
 #[tokio::test]

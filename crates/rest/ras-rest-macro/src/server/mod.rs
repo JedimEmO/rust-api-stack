@@ -156,39 +156,16 @@ pub(crate) fn generate_server_code(
         #[allow(dead_code)]
         fn __ras_authorize_error_response(error: ras_auth_core::AuthorizeError) -> axum::response::Response {
             use axum::response::IntoResponse;
-            let (status, message) = match &error {
-                ras_auth_core::AuthorizeError::MissingCredential => (
-                    axum::http::StatusCode::UNAUTHORIZED,
-                    "Missing or invalid Authorization header",
-                ),
-                ras_auth_core::AuthorizeError::CsrfValidationFailed => (
-                    axum::http::StatusCode::FORBIDDEN,
-                    "CSRF validation failed",
-                ),
-                ras_auth_core::AuthorizeError::AuthenticationFailed(_) => (
-                    axum::http::StatusCode::UNAUTHORIZED,
-                    "Authentication failed",
-                ),
-                ras_auth_core::AuthorizeError::NoAuthProvider => (
-                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                    "No auth provider configured",
-                ),
-                ras_auth_core::AuthorizeError::InsufficientPermissions(_) => (
-                    axum::http::StatusCode::FORBIDDEN,
-                    "Insufficient permissions",
-                ),
+            error.log();
+            let message = match &error {
+                ras_auth_core::AuthorizeError::MissingCredential => "Missing or invalid Authorization header",
+                ras_auth_core::AuthorizeError::CsrfValidationFailed => "CSRF validation failed",
+                ras_auth_core::AuthorizeError::AuthenticationFailed(ras_auth_core::AuthError::Internal(_)) => "Service unavailable",
+                ras_auth_core::AuthorizeError::AuthenticationFailed(_) => "Authentication failed",
+                ras_auth_core::AuthorizeError::NoAuthProvider => "No auth provider configured",
+                ras_auth_core::AuthorizeError::InsufficientPermissions(_) => "Insufficient permissions",
             };
-            // Rejections never reach the usage/duration trackers, which run
-            // only once authorization has passed; log them here so a
-            // client hammering an endpoint with a bad credential is observable.
-            // The `error` detail is logged server-side only; the client gets the
-            // generic `message`.
-            ras_rest_core::tracing::warn!(
-                status = status.as_u16(),
-                error = ?error,
-                "request rejected during authorization"
-            );
-            (status, axum::Json(serde_json::json!({ "error": message }))).into_response()
+            (error.status(), axum::Json(serde_json::json!({ "error": message }))).into_response()
         }
 
         /// Build a success response, omitting the JSON body for status codes that

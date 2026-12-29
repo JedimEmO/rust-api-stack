@@ -140,7 +140,7 @@ fn generate_jsonrpc_canonical_dispatch(
                 match serde_json::to_value(result) {
                     Ok(result_value) => ras_jsonrpc_types::JsonRpcResponse::success(result_value, request.id.clone()),
                     Err(e) => ras_jsonrpc_types::JsonRpcResponse::error(
-                        ras_jsonrpc_types::JsonRpcError::internal_error(e.to_string()),
+                        ras_jsonrpc_core::hidden_error_to_rpc(#method_wire, &e),
                         request.id.clone()
                     ),
                 }
@@ -289,7 +289,7 @@ fn generate_jsonrpc_legacy_dispatch(
                             Ok(result) => result,
                             #[allow(unreachable_code)]
                             Err(e) => return ras_jsonrpc_types::JsonRpcResponse::error(
-                                ras_jsonrpc_types::JsonRpcError::internal_error(e.to_string()),
+                                ras_jsonrpc_core::hidden_error_to_rpc(#method_wire, &e),
                                 request.id.clone()
                             ),
                         };
@@ -297,7 +297,7 @@ fn generate_jsonrpc_legacy_dispatch(
                     match serde_json::to_value(result) {
                         Ok(result_value) => ras_jsonrpc_types::JsonRpcResponse::success(result_value, request.id.clone()),
                         Err(e) => ras_jsonrpc_types::JsonRpcResponse::error(
-                            ras_jsonrpc_types::JsonRpcError::internal_error(e.to_string()),
+                            ras_jsonrpc_core::hidden_error_to_rpc(#method_wire, &e),
                             request.id.clone()
                         ),
                     }

@@ -30,7 +30,7 @@ ras-rest-core = { version = "0.3.0", optional = true }
 ras-file-core = { version = "0.3.0", optional = true }
 ras-jsonrpc-bidirectional-server = { version = "0.6.0", optional = true }
 ras-jsonrpc-bidirectional-client = { version = "0.6.0", optional = true }
-axum = { version = "0.8", optional = true }
+axum = { version = "0.8", features = ["multipart"], optional = true }
 axum-extra = { version = "0.10", features = ["query"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

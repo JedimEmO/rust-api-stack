@@ -82,6 +82,7 @@ A bidirectional service has no hooks; record its messages yourself with `Request
 Both hooks run only for requests that pass authentication and authorization.
 A request with a missing or invalid credential, or without a required permission,
 reaches neither hook; the service logs the rejection at `warn` instead.
+When the auth provider itself fails, it logs an `error`.
 A JSON-RPC call to a method the service does not declare reaches neither hook either,
 so a caller cannot grow your metric labels by inventing method names.
 

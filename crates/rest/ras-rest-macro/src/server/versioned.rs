@@ -82,10 +82,14 @@ pub(super) fn generate_legacy_handler_body(
                     #[allow(unreachable_code)]
                     Err(e) => {
                         use axum::response::IntoResponse;
+                        ras_rest_core::tracing::warn!(
+                            detail = %ras_auth_core::sanitize_log_detail(&e.to_string()),
+                            "rejected request: migration failed"
+                        );
                         return (
                             axum::http::StatusCode::BAD_REQUEST,
                             axum::Json(serde_json::json!({
-                                "error": e.to_string()
+                                "error": "Invalid request"
                             }))
                         ).into_response();
                     },

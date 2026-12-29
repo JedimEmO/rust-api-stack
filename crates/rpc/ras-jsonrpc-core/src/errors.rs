@@ -1,8 +1,9 @@
 //! What the errors of a service become on the wire.
 
-use ras_auth_core::AccessError;
+use ras_auth_core::{AccessError, sanitize_log_detail};
 use ras_jsonrpc_types::{HandlerErrorOutcome, JsonRpcError, error_codes};
 use std::error::Error;
+use std::fmt::Display;
 
 /// The JSON-RPC error for a denied access check.
 ///
@@ -25,23 +26,38 @@ pub fn access_error_to_rpc(error: &AccessError) -> JsonRpcError {
 ///
 /// An [`AccessError`], as from a handler that calls an `authorize_<resource>` method with `?`,
 /// answers like the check before the handler does. Every other error follows
-/// [`HandlerErrorOutcome`]; a reserved code is logged.
+/// [`HandlerErrorOutcome`]. What the client does not get to see is logged.
 pub fn handler_error_to_rpc(
     method: &str,
     error: &(dyn Error + Send + Sync + 'static),
 ) -> JsonRpcError {
     if let Some(denied) = error.downcast_ref::<AccessError>() {
-        return access_error_to_rpc(denied);
+        return match denied {
+            AccessError::Internal(cause) => hidden_error_to_rpc(method, cause),
+            _ => access_error_to_rpc(denied),
+        };
     }
     let outcome = HandlerErrorOutcome::from_handler_error(error);
-    if let HandlerErrorOutcome::ReservedCode(code) = outcome {
-        tracing::warn!(
+    match outcome {
+        HandlerErrorOutcome::Hidden => return hidden_error_to_rpc(method, error),
+        HandlerErrorOutcome::ReservedCode(code) => tracing::warn!(
             method,
             code,
             "handler returned a PublicRpcError with a reserved code; sending -32603"
-        );
+        ),
+        HandlerErrorOutcome::Public(_) => {}
     }
     outcome.into_error()
+}
+
+/// Logs why a call of `method` failed, and gives the `-32603` without detail that the client gets.
+pub fn hidden_error_to_rpc(method: &str, error: &(impl Display + ?Sized)) -> JsonRpcError {
+    tracing::error!(
+        method,
+        error = %sanitize_log_detail(&error.to_string()),
+        "JSON-RPC call failed"
+    );
+    JsonRpcError::internal_error(String::new())
 }
 
 #[cfg(test)]

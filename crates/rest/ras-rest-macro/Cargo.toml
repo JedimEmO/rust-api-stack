@@ -63,6 +63,7 @@ ras-permission-manifest = { path = "../../specs/ras-permission-manifest", versio
 ras-spec-conformance = { path = "../../specs/ras-spec-conformance" }
 axum-test = { workspace = true }
 schemars = { workspace = true }
+tracing-subscriber = { workspace = true }
 criterion = { workspace = true, features = ["async_tokio"] }
 
 [[bench]]

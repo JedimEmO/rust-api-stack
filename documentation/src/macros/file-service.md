@@ -27,7 +27,7 @@ async-trait = { version = "0.1", optional = true }
 ras-transport-core = { version = "0.2", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-axum = { version = "0.8", optional = true }
+axum = { version = "0.8", features = ["multipart"], optional = true }
 schemars = { version = "1.2", optional = true }
 serde_json = { version = "1.0", optional = true }
 
@@ -296,6 +296,10 @@ or `_part` returns an error.
 Override it when temporary files or external reservations need cleanup.
 `_abort` is not called when `_finish` itself fails, because `_finish` owns the state by then.
 
+A client can also disconnect while your handler waits for its own storage.
+The server then drops the upload where it stands, and calls neither `_finish` nor `_abort`.
+Release what the state holds in its `Drop` implementation, as `tempfile` does for a temporary file.
+
 ## Downloads
 
 Download handlers return `DownloadResponse`:
@@ -319,6 +323,12 @@ async fn download_by_file_id(
 
 `DownloadResponse::bytes(...)` serves a body that is already in memory.
 
+A file from a user is a risk to other users when the browser *shows* it,
+because an HTML or SVG file then runs as a page of your API's origin.
+`attachment` makes the browser save the file instead, so keep it for anything a user uploaded.
+Every download also carries `X-Content-Type-Options: nosniff`, unless your handler sets that header,
+so a browser does not guess another content type than the one you send.
+
 ## Serve the router
 
 `DocumentServiceBuilder::build()` returns an `axum::Router`
@@ -330,7 +340,9 @@ let app: axum::Router = DocumentServiceBuilder::new(MyService::default())
     .build();
 ```
 
-A `WITH_PERMISSIONS` endpoint answers `500` when no auth provider is set.
+A `WITH_PERMISSIONS` endpoint needs an auth provider.
+Without one it answers `500` to every request that carries a credential.
+It answers `503` when the provider fails with `AuthError::Internal`.
 The builder also takes `auth_cookie(...)`, `auth_transport(...)` and
 `csrf_protection(...)` for cookie auth.
 

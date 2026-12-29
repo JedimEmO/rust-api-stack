@@ -26,7 +26,7 @@
 
 mod errors;
 
-pub use errors::{access_error_to_rpc, handler_error_to_rpc};
+pub use errors::{access_error_to_rpc, handler_error_to_rpc, hidden_error_to_rpc};
 
 // Re-export authentication types from ras-auth-core
 pub use ras_auth_core::*;
