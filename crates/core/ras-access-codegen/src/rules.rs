@@ -42,6 +42,9 @@ pub enum Inputs<'a> {
     Parameters(Vec<&'a Ident>),
     /// The decoded request value and its fields. The compiler checks the field names.
     Request,
+    /// These named parameters of a channel, and the fields of one of its messages as
+    /// `message.field`.
+    Message(Vec<&'a Ident>),
 }
 
 /// The parts of an operation that the access rules depend on.
@@ -194,9 +197,15 @@ fn check_access(
                     "`{}` does not say how access to the resource is decided. This service \
                      declares `resources`, so every operation that identifies its caller needs \
                      an `access` option: `access: resource.action(keys)` to have the server check \
-                     before the handler runs, `access: in_handler` when the handler decides, or \
-                     `access: permission_only` when the permission is enough for every resource",
-                    operation.name
+                     before the handler runs, `access: in_handler` when the handler decides, \
+                     {}or `access: permission_only` when the permission is enough for every \
+                     resource",
+                    operation.name,
+                    match operation.inputs {
+                        Inputs::Message(_) =>
+                            "`access: channel` when the check of the channel is enough, ",
+                        Inputs::Parameters(_) | Inputs::Request => "",
+                    }
                 ),
             ));
         }
@@ -294,8 +303,23 @@ fn check_clause(check: &Check, resource: &Resource, inputs: &Inputs<'_>) -> Resu
 }
 
 fn check_source(source: &Source, inputs: &Inputs<'_>) -> Result<()> {
-    let Inputs::Parameters(parameters) = inputs else {
-        return Ok(());
+    let parameters = match inputs {
+        Inputs::Request => return Ok(()),
+        Inputs::Parameters(parameters) => parameters,
+        Inputs::Message(parameters) => {
+            return match source {
+                Source::Path(path) if path[0] == "message" => Ok(()),
+                Source::Path(path) if path.len() == 1 && parameters.contains(&&path[0]) => Ok(()),
+                Source::Path(path) => Err(Error::new(
+                    path[0].span(),
+                    "a key must come from a parameter of the channel, or from the message as \
+                     `message.field`",
+                )),
+                Source::Request(span) => {
+                    Err(Error::new(*span, "write `message` for the message itself"))
+                }
+            };
+        }
     };
     match source {
         Source::Path(path) if path.len() == 1 && parameters.contains(&&path[0]) => Ok(()),

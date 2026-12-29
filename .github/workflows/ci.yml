@@ -224,7 +224,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Check macro crates without defaults
-        run: cargo check -p ras-rest-macro -p ras-jsonrpc-macro -p ras-jsonrpc-bidirectional-macro -p ras-file-macro --no-default-features --locked
+        run: cargo check -p ras-rest-macro -p ras-jsonrpc-macro -p ras-jsonrpc-bidirectional-macro -p ras-file-macro -p ras-channel-macro --no-default-features --locked
 
       - name: Check REST macro server-only
         run: cargo check -p ras-rest-macro --no-default-features --features server --locked
@@ -249,6 +249,27 @@ jobs:
 
       - name: Check bidirectional WASM client
         run: cargo check -p ras-jsonrpc-bidirectional-client --no-default-features --features wasm --target wasm32-unknown-unknown --locked
+
+      - name: Check channel macro server-only
+        run: cargo check -p ras-channel-macro --no-default-features --features server --locked
+
+      - name: Check channel macro client-only
+        run: cargo check -p ras-channel-macro --no-default-features --features client --locked
+
+      - name: Check channel runtime without features
+        run: cargo check -p ras-channel-core --locked
+
+      - name: Check channel server
+        run: cargo check -p ras-channel-core --features server --locked
+
+      - name: Check channel native client
+        run: cargo check -p ras-channel-core --features client --locked
+
+      - name: Check channel native client with an external TLS crypto provider
+        run: cargo check -p ras-channel-core --features rustls-no-provider --locked
+
+      - name: Check channel WASM client
+        run: cargo check -p ras-channel-core --features client --target wasm32-unknown-unknown --locked
 
       - name: Check example API crates without defaults
         run: cargo check -p basic-jsonrpc-api -p rest-api -p file-service-api -p bidirectional-chat-api -p oauth2-demo-api --no-default-features --locked

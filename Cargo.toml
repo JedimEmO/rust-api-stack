@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/channel/*",
     "crates/core/*",
     "crates/identity/*",
     "crates/observability/*",

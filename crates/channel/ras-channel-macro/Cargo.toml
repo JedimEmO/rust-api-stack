@@ -1,0 +1,38 @@
+[package]
+name = "ras-channel-macro"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Procedural macro for typed, access-checked WebSocket channels"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/JedimEmO/rust-api-stack"
+homepage = "https://github.com/JedimEmO/rust-api-stack"
+readme = "README.md"
+categories = ["web-programming::websocket", "web-programming::http-server"]
+keywords = ["websocket", "macro", "axum", "realtime", "api"]
+
+[lib]
+proc-macro = true
+
+[features]
+default = ["server", "client"]
+server = []
+client = []
+permissions = []
+
+[dependencies]
+ras-access-codegen = { path = "../../core/ras-access-codegen", version = "0.1.0" }
+syn = { workspace = true, features = ["full", "extra-traits"] }
+quote = { workspace = true }
+proc-macro2 = { workspace = true }
+
+[dev-dependencies]
+axum = { workspace = true }
+futures-util = { workspace = true }
+ras-auth-core = { path = "../../core/ras-auth-core", version = "0.4.0" }
+ras-channel-core = { path = "../ras-channel-core", version = "0.1.0", features = ["server", "client"] }
+ras-permission-manifest = { path = "../../specs/ras-permission-manifest", version = "0.2.0" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
+tokio-tungstenite = { workspace = true }

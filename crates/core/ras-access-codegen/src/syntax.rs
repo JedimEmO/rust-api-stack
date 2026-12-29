@@ -64,6 +64,22 @@ impl GuardOptions {
         }
         Ok(true)
     }
+
+    /// Whether there is an `access` option.
+    pub fn has_access(&self) -> bool {
+        self.access.is_some()
+    }
+
+    /// Whether `access` is a check of a resource, which the handler then receives.
+    pub fn checks_resource(&self) -> bool {
+        matches!(self.access, Some(Access::Check(_)))
+    }
+
+    /// Gives a message the `tenant` option of its channel. Both run in one session, so they
+    /// cannot differ.
+    pub fn follow_tenant_of(&mut self, channel: &Self) {
+        self.tenant_none = channel.tenant_none.clone();
+    }
 }
 
 fn parse_word(input: ParseStream, expected: &str) -> Result<Ident> {

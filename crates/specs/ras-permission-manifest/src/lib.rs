@@ -187,6 +187,8 @@ pub enum TransportKind {
     /// A bidirectional JSON-RPC service from
     /// `ras-jsonrpc-bidirectional-macro`.
     JsonRpcBidirectional,
+    /// A channel service from `ras-channel-macro`.
+    Channel,
 }
 
 /// Operation kind within a service transport.
@@ -207,6 +209,11 @@ pub enum OperationKind {
     /// A method the server calls on the client over a bidirectional
     /// connection.
     BidirectionalServerToClientCall,
+    /// A WebSocket channel. Its requirement is checked when a client opens it, and again while
+    /// it is open.
+    Channel,
+    /// A message a client sends in a channel. It needs what the channel needs as well.
+    ChannelMessage,
 }
 
 /// Callable wire target for an operation.
@@ -238,6 +245,13 @@ pub enum WireTarget {
         direction: String,
         /// The method name on the wire.
         method: String,
+    },
+    /// A WebSocket channel, or a message in it.
+    Channel {
+        /// The full route path, including the service base path.
+        path: String,
+        /// The name of the message in the service definition. `None` for the channel itself.
+        message: Option<String>,
     },
 }
 
