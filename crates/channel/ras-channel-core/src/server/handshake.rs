@@ -4,7 +4,7 @@
 #![allow(clippy::result_large_err)]
 
 use super::{
-    ChannelConfig,
+    ChannelConfig, Shutdown,
     slots::{NoSlot, Slots},
 };
 use crate::{CloseReason, RefusalReason, SUBPROTOCOL, TOKEN_SUBPROTOCOL_PREFIX};
@@ -20,8 +20,7 @@ use axum::{
 };
 use ras_auth_core::{
     AccessError, AuthProvider, AuthTransportConfig, AuthorizeError, Caller,
-    authorize_request_with_extensions, check_permission_groups, resolve_caller_with_extensions,
-    sanitize_log_detail,
+    authorize_request_with_extensions, check_permission_groups, sanitize_log_detail,
 };
 use serde::de::DeserializeOwned;
 use std::{future::Future, sync::Arc};
@@ -43,6 +42,7 @@ pub struct ChannelServer {
     transport: AuthTransportConfig,
     allowed_origins: Vec<String>,
     config: Arc<ChannelConfig>,
+    shutdown: Shutdown,
     slots: Slots,
 }
 
@@ -55,6 +55,7 @@ impl ChannelServer {
         transport: AuthTransportConfig,
         allowed_origins: Vec<String>,
         config: ChannelConfig,
+        shutdown: Shutdown,
     ) -> Self {
         transport
             .validate()
@@ -72,6 +73,7 @@ impl ChannelServer {
             transport,
             allowed_origins,
             config: Arc::new(config),
+            shutdown,
             slots: Slots::default(),
         }
     }
@@ -110,6 +112,7 @@ impl ChannelServer {
             session,
             caller,
             config: self.config.clone(),
+            shutdown: self.shutdown.clone(),
             slots: self.slots.clone(),
         })
     }
@@ -206,14 +209,13 @@ impl Session {
     async fn identify(&self) -> Result<Caller, AuthorizeError> {
         match &self.requirement {
             Requirement::Unauthorized => Ok(Caller::Anonymous),
-            Requirement::Optional => Ok(resolve_caller_with_extensions(
-                Self::METHOD,
-                &self.credentials,
-                &self.extensions,
-                &self.transport,
-                self.provider.as_deref(),
-            )
-            .await),
+            Requirement::Optional => match self.authenticate(&[]).await {
+                Ok(user) => Ok(Caller::Authenticated(user)),
+                // Other public routes answer an outage as they answer an anonymous caller. A
+                // channel would keep a signed-in user anonymous long after the outage.
+                Err(error) if error.status() == StatusCode::SERVICE_UNAVAILABLE => Err(error),
+                Err(_) => Ok(Caller::Anonymous),
+            },
             Requirement::Permissions(groups) => {
                 self.authenticate(groups).await.map(Caller::Authenticated)
             }
@@ -296,6 +298,7 @@ pub struct Handshake {
     session: Session,
     caller: Caller,
     config: Arc<ChannelConfig>,
+    shutdown: Shutdown,
     slots: Slots,
 }
 
@@ -340,11 +343,11 @@ impl Handshake {
 
     /// Takes a place for the connection and upgrades it. `connected` gets the socket.
     ///
-    /// Answers with an error instead when the request is no WebSocket request, or when the
-    /// service or the caller has no place left.
+    /// Answers with an error instead when the request is no WebSocket request, when the service or
+    /// the caller has no place left, or when the server stops.
     pub async fn accept<F, Fut>(
         mut self,
-        connected: impl FnOnce(Session, Caller, Arc<ChannelConfig>) -> F,
+        connected: impl FnOnce(Session, Caller, Arc<ChannelConfig>, Shutdown) -> F,
     ) -> Response
     where
         F: FnOnce(WebSocket) -> Fut + Send + 'static,
@@ -368,14 +371,22 @@ impl Handshake {
                 };
             }
         };
-        let connected = connected(self.session, self.caller, self.config.clone());
+        let Some(open) = self.shutdown.enter() else {
+            return rejection(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable");
+        };
+        let connected = connected(
+            self.session,
+            self.caller,
+            self.config.clone(),
+            self.shutdown,
+        );
         upgrade
             .protocols([SUBPROTOCOL])
             // Refused by the header of the frame, before the server buffers the rest.
             .max_message_size(self.config.max_message_size)
             .max_frame_size(self.config.max_message_size)
             .on_upgrade(move |socket| async move {
-                let _slot = slot;
+                let _held = (slot, open);
                 connected(socket).await;
             })
     }

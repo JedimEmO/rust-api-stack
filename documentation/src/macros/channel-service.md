@@ -248,9 +248,11 @@ async fn follow(
 ```
 
 `recv` gives `None` when the connection has ended, and it is safe to use in `select!`.
+Keep calling it in a handler that only sends as well;
+otherwise a client that vanished is noticed only when a write fails.
 Returning closes the connection.
 `Ok(())` is an ordinary end,
-an `AccessError` tells the client that access was denied,
+`AccessError::Forbidden` and `NotFound` tell the client that access was denied,
 and `ChannelError::internal` is logged while the client sees only that something failed.
 
 The handler and the socket run next to each other,
@@ -301,14 +303,20 @@ the caller holds its permissions, and `authorize_<resource>` agrees.
 That is one call to your service for each such message.
 Use `access: channel` for frequent messages that need no check of their own, such as a cursor.
 
-Every 30 seconds the server authenticates the caller again and repeats the check of the channel.
+While the channel is open, the server authenticates the caller again and repeats the check of the channel,
+at least every 30 seconds. `recheck_every` sets this.
 A session that ended closes the channel, and so does access that was taken away.
 Permissions that changed count for the next message.
-When the auth provider or your check fails or hangs, the channel closes as well,
-because nobody knows whether the caller still has access.
 
-So a user who lost access keeps an open channel for up to 30 seconds. `recheck_every` sets this.
+So a user who lost access keeps an open channel for up to 30 seconds.
 Where that is too long, end the channel from the code that removes the access, with `ChannelSender::close`.
+That reaches the channels of this process only.
+
+When the auth provider or your check fails or hangs, the server tries again until the 30 seconds are over.
+Then it closes the channel, because nobody knows whether the caller still has access.
+A database failover would disconnect everybody that way,
+and `outage_grace` keeps the channels open for longer.
+The price is that somebody who signs out during the outage stays connected as long.
 
 ### Limits
 
@@ -318,17 +326,38 @@ Where that is too long, end the channel from the code that removes the access, w
 |---|---|---|
 | `max_message_size` | 64 KiB | One message from a client. A larger one closes the channel. |
 | `queue` | 64 | Outgoing messages that wait for a slow client. |
-| `recheck_every` | 30 s | The time between two checks of the session and the access. |
+| `recheck_every` | 30 s | The longest time between two checks of the session and the access. |
+| `outage_grace` | 0 s | How much longer a channel stays open when the checks cannot be made. |
 | `ping_every`, `idle_timeout` | 30 s, 90 s | A client that is silent for the timeout is disconnected. An answer to a ping counts. |
 | `write_timeout` | 10 s | The time for one message to leave. |
 | `handler_grace` | 10 s | The time a handler may go on after its connection ended. |
-| `max_connections` | 10 000 | All connections of the service. |
+| `max_connections` | 10 000 | All connections of the service, in one process. |
 | `max_connections_per_user` | 32 | The connections of one user. |
 | `max_anonymous_connections` | 5 000 | The connections of all anonymous callers together. |
 
 There is no limit on the number of messages per second.
 The server reads the next message only when the handler takes the previous one,
-so a client cannot fill the memory; what one message costs is for the handler to limit.
+so a client cannot fill the memory.
+What a message costs is for your code to limit,
+and a message that is refused still costs one call to `authorize_<resource>`.
+
+### Stopping the server
+
+A WebSocket outlives the request that opened it, so the graceful shutdown of `axum::serve` does not wait for it.
+Give the builder a `Shutdown`, and close the channels before the process ends:
+
+```rust,ignore
+let shutdown = Shutdown::new();
+let app = LiveBuilder::new(service).shutdown(shutdown.clone()).build();
+
+axum::serve(listener, app).with_graceful_shutdown(terminated()).await?;
+shutdown.close_channels(Duration::from_secs(10)).await;
+```
+
+Each client is told `GoingAway`, at a random moment within the 10 seconds,
+so they do not all reconnect to the other instances at once.
+The handlers then have `handler_grace` to finish.
+Give the process that much time in total before it is killed.
 
 ## Signing in
 
@@ -376,7 +405,8 @@ A browser hides that status from the page, which gets `ClientError::Connection` 
 
 The client does not reconnect.
 Events are lost while a client is away, and only you know how to catch up;
-loading the board again and then opening the channel is often enough.
+opening the channel and then loading the board again is often enough.
+In the other order, an event between the two steps is lost.
 
 | `CloseReason` | Code | Meaning |
 |---|---|---|

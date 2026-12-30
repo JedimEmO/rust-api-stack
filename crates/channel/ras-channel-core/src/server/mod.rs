@@ -6,7 +6,9 @@ mod channel;
 mod config;
 mod driver;
 mod handshake;
+mod shutdown;
 mod slots;
+mod spread;
 
 pub use channel::{
     Channel, ChannelError, ChannelResult, ChannelSender, Closed, Peer, TrySendError,
@@ -14,6 +16,7 @@ pub use channel::{
 pub use config::ChannelConfig;
 pub use driver::{Guard, run};
 pub use handshake::{ChannelServer, Handshake, Requirement, Session};
+pub use shutdown::Shutdown;
 
 /// What the generated server names, so that an API crate needs no axum of its own.
 #[doc(hidden)]

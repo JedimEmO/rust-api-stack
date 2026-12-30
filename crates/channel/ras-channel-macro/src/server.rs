@@ -92,6 +92,7 @@ fn builder(service: &ServiceDefinition) -> TokenStream {
             auth_transport: ::ras_channel_core::auth::AuthTransportConfig,
             allowed_origins: ::std::vec::Vec<::std::string::String>,
             config: ::ras_channel_core::ChannelConfig,
+            shutdown: ::ras_channel_core::Shutdown,
         }
 
         impl<S: #trait_name> #builder<S> {
@@ -103,6 +104,7 @@ fn builder(service: &ServiceDefinition) -> TokenStream {
                     auth_transport: ::std::default::Default::default(),
                     allowed_origins: ::std::vec::Vec::new(),
                     config: ::std::default::Default::default(),
+                    shutdown: ::std::default::Default::default(),
                 }
             }
 
@@ -145,6 +147,12 @@ fn builder(service: &ServiceDefinition) -> TokenStream {
                 self
             }
 
+            /// Lets the owner of the server close the channels before it stops.
+            pub fn shutdown(mut self, shutdown: ::ras_channel_core::Shutdown) -> Self {
+                self.shutdown = shutdown;
+                self
+            }
+
             /// The router with all channels.
             ///
             /// # Panics
@@ -158,6 +166,7 @@ fn builder(service: &ServiceDefinition) -> TokenStream {
                         self.auth_transport,
                         self.allowed_origins,
                         self.config,
+                        self.shutdown,
                     ),
                 });
                 ::ras_channel_core::server::__private::Router::new()
@@ -317,7 +326,7 @@ impl<'a> ChannelCode<'a> {
                 #own_tenant
                 let service = ::std::sync::Arc::clone(&state.service);
                 handshake
-                    .accept(move |session, caller, config| move |socket| async move {
+                    .accept(move |session, caller, config, shutdown| move |socket| async move {
                         let guard = #guard_type {
                             service: ::std::sync::Arc::clone(&service),
                             session,
@@ -331,6 +340,7 @@ impl<'a> ChannelCode<'a> {
                             guard,
                             connected,
                             &config,
+                            &shutdown,
                             |channel| service.#method(
                                 #caller_argument
                                 #tenant_argument

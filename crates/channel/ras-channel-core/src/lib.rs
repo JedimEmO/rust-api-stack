@@ -59,7 +59,8 @@ pub use wire::{Codec, Frame, Json, SUBPROTOCOL, TOKEN_SUBPROTOCOL_PREFIX};
 pub use client::{ChannelClient, ClientError, Connection};
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 pub use server::{
-    Channel, ChannelConfig, ChannelError, ChannelResult, ChannelSender, Closed, Peer, TrySendError,
+    Channel, ChannelConfig, ChannelError, ChannelResult, ChannelSender, Closed, Peer, Shutdown,
+    TrySendError,
 };
 
 /// The authentication types, as the generated code names them.

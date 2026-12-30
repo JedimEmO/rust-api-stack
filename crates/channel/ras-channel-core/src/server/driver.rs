@@ -1,6 +1,9 @@
 //! Runs one connection: the socket, the checks that repeat, and the handler.
 
-use super::{ChannelConfig, ChannelError, ChannelResult, ChannelSender, channel::Channel};
+use super::{
+    ChannelConfig, ChannelError, ChannelResult, ChannelSender, Shutdown, channel::Channel,
+    spread::between,
+};
 use crate::{CloseReason, Codec, Frame, Refusal, RefusalReason};
 use axum::extract::ws::{CloseFrame, Message};
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
@@ -9,7 +12,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::{fmt::Display, future::Future, pin::pin, sync::Arc, time::Duration};
 use tokio::{
     sync::{RwLock, mpsc},
-    time::{Instant, MissedTickBehavior, interval_at, sleep, timeout},
+    time::{Instant, MissedTickBehavior, interval_at, sleep, sleep_until, timeout, timeout_at},
 };
 
 /// The checks of one connection, as the generated server implements them.
@@ -39,6 +42,7 @@ pub trait Guard: Send + Sync + 'static {
     fn refuse(refusal: Refusal) -> Option<Self::Outgoing>;
 
     /// Repeats the checks the connection was opened with, and gives the caller as it is by now.
+    /// [`CloseReason::Unavailable`] means that they could not be made; they are tried again.
     fn recheck(&self, caller: &Caller) -> impl Future<Output = Result<Caller, CloseReason>> + Send;
 }
 
@@ -50,6 +54,8 @@ enum Stop {
     Requested,
     /// The client closed the connection.
     ClosedByClient,
+    /// The server stops.
+    Shutdown,
     /// The connection must close, with nothing more sent or received.
     Cut(CloseReason),
     /// The connection is unusable.
@@ -66,6 +72,7 @@ pub async fn run<G, S, E, H, F>(
     guard: G,
     caller: Caller,
     config: &ChannelConfig,
+    shutdown: &Shutdown,
     handler: H,
 ) where
     G: Guard,
@@ -94,7 +101,7 @@ pub async fn run<G, S, E, H, F>(
     let mut handler = pin!(handler(Channel::new(inbox, sender)));
 
     let stop = {
-        let recheck = recheck(&guard, &caller, config.recheck_every);
+        let recheck = recheck(&guard, &caller, config);
         let read = read(&guard, &caller, &mut stream, to_handler, refusals, config);
         let write = write::<G, _>(&mut sink, &mut outbox, &mut refused, config);
         tokio::select! {
@@ -102,6 +109,7 @@ pub async fn run<G, S, E, H, F>(
             biased;
             reason = recheck => Stop::Cut(reason),
             () = closing.cancelled() => Stop::Requested,
+            () = shutdown.reached() => Stop::Shutdown,
             result = &mut handler => Stop::Handler(result),
             stop = read => stop,
             stop = write => stop,
@@ -111,6 +119,7 @@ pub async fn run<G, S, E, H, F>(
     let reason = match &stop {
         Stop::Handler(result) => reason_for(operation, user, result),
         Stop::Requested | Stop::ClosedByClient => CloseReason::Finished,
+        Stop::Shutdown => CloseReason::GoingAway,
         Stop::Cut(reason) => *reason,
         Stop::Lost => CloseReason::Lost,
     };
@@ -119,7 +128,7 @@ pub async fn run<G, S, E, H, F>(
     if let Stop::Cut(_) = stop {
         closing.cancel();
     }
-    let drain = matches!(stop, Stop::Handler(_) | Stop::Requested);
+    let drain = matches!(stop, Stop::Handler(_) | Stop::Requested | Stop::Shutdown);
     let hang_up = async {
         if reason == CloseReason::Lost {
             return;
@@ -176,29 +185,43 @@ fn reason_for(operation: &str, user: &str, result: &ChannelResult) -> CloseReaso
     }
 }
 
-/// Repeats the checks of the connection until one fails.
+/// Repeats the checks of the connection until one fails, or until none could be made for too long.
 async fn recheck<G: Guard>(
     guard: &G,
     caller: &RwLock<Arc<Caller>>,
-    every: Duration,
+    config: &ChannelConfig,
 ) -> CloseReason {
-    let mut ticks = interval_at(Instant::now() + every, every);
-    ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let every = config.recheck_every;
+    // What is known about the session is as old as the start of the check that told it.
+    let mut checked_at = Instant::now();
     loop {
-        ticks.tick().await;
-        let current = caller.read().await.clone();
-        // A provider that hangs must not keep a revoked session connected.
-        match timeout(every, guard.recheck(&current)).await {
-            Ok(Ok(checked)) => *caller.write().await = Arc::new(checked),
-            Ok(Err(reason)) => return reason,
-            Err(_) => {
+        sleep_until(checked_at + between(every / 2, every * 3 / 4)).await;
+        let deadline = checked_at + every + config.outage_grace;
+        let mut pause = every / 8;
+        checked_at = loop {
+            let started = Instant::now();
+            let current = caller.read().await.clone();
+            // A provider that hangs must not keep a revoked session connected.
+            let answer = timeout_at(deadline.min(started + every / 4), guard.recheck(&current));
+            match answer.await {
+                Ok(Ok(checked)) => {
+                    *caller.write().await = Arc::new(checked);
+                    break started;
+                }
+                Ok(Err(reason)) if reason != CloseReason::Unavailable => return reason,
+                _ => {}
+            }
+            let now = Instant::now();
+            if now >= deadline {
                 tracing::error!(
                     operation = G::OPERATION,
-                    "the recheck of a channel timed out"
+                    "closed a channel whose session could not be checked for too long"
                 );
                 return CloseReason::Unavailable;
             }
-        }
+            sleep_until(deadline.min(now + between(pause / 2, pause))).await;
+            pause = (pause * 2).min(every / 2);
+        };
     }
 }
 

@@ -17,9 +17,19 @@ pub struct ChannelConfig {
     /// How many outgoing messages wait for a slow client before `send` waits and `try_send`
     /// fails. 64 by default.
     pub queue: usize,
-    /// How often the session and the access to the channel are checked again. A signed-out user
-    /// keeps a connection for at most this long. 30 seconds by default.
+    /// The longest time between two checks of the session and of the access to the channel. A
+    /// signed-out user keeps a connection for at most this long. 30 seconds by default.
+    ///
+    /// Each check comes at a random moment between half and three quarters of this time after the
+    /// one before, so that channels that were opened together are not checked together.
     pub recheck_every: Duration,
+    /// How much longer a channel stays open when the checks cannot be made, for instance because
+    /// the session store is down. Zero by default: the channel closes when no check succeeded for
+    /// `recheck_every`.
+    ///
+    /// The checks are tried again until then. With enough time for a failover, a short outage does
+    /// not disconnect everybody; a user who signs out during the outage stays connected as long.
+    pub outage_grace: Duration,
     /// How often the server pings the client. 30 seconds by default.
     pub ping_every: Duration,
     /// How long a client may be silent; an answer to a ping counts. 90 seconds by default.
@@ -44,6 +54,7 @@ impl Default for ChannelConfig {
             max_message_size: 64 * 1024,
             queue: 64,
             recheck_every: Duration::from_secs(30),
+            outage_grace: Duration::ZERO,
             ping_every: Duration::from_secs(30),
             idle_timeout: Duration::from_secs(90),
             write_timeout: Duration::from_secs(10),

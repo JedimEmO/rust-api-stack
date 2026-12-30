@@ -3,7 +3,7 @@
 
 mod support;
 
-use ras_channel_core::{ClientError, CloseReason, RefusalReason};
+use ras_channel_core::{ClientError, CloseReason, RefusalReason, Shutdown};
 use std::time::Duration;
 use support::*;
 
@@ -306,6 +306,14 @@ async fn an_optional_channel_takes_anyone_and_still_checks_its_messages() {
         assert_eq!(channel.recv().await.unwrap(), answer);
     }
 
+    // In an outage nobody knows whether alice is signed in. She is asked to come back, and is not
+    // anonymous for as long as the channel stays open. Those without a session are.
+    *app.world.provider_down.lock().unwrap() = true;
+    let refused = app.client(Some("alice")).lobby("x".into()).await;
+    assert_eq!(status(refused), Some(503));
+    app.client(None).lobby("x".into()).await.unwrap();
+    *app.world.provider_down.lock().unwrap() = false;
+
     // A session that ends does not turn into an anonymous one.
     let mut channel = app.client(Some("alice")).lobby("x".into()).await.unwrap();
     app.world.sessions.lock().unwrap().clear();
@@ -327,4 +335,31 @@ async fn an_unauthorized_channel_reads_no_credential() {
 
     let mut clock = app.client(None).clock().await.unwrap();
     assert_eq!(clock.recv().await.unwrap(), opened("clock"));
+}
+
+/// As a rolling deployment does it: the old server closes its channels, and the clients come back.
+#[tokio::test]
+async fn a_server_that_stops_says_so_and_takes_no_new_channels() {
+    let shutdown = Shutdown::new();
+    let app = App::start_with(|builder| builder.shutdown(shutdown.clone())).await;
+    let mut channel = board(&app).await;
+    let mut clock = app.client(None).clock().await.unwrap();
+    assert_eq!(clock.recv().await.unwrap(), opened("clock"));
+
+    let closing = tokio::spawn({
+        let shutdown = shutdown.clone();
+        async move { shutdown.close_channels(Duration::from_millis(200)).await }
+    });
+    let ends = [
+        channel.recv().await.map(drop).unwrap_err(),
+        clock.recv().await.map(drop).unwrap_err(),
+    ];
+    for end in ends {
+        assert!(matches!(end, ClientError::Closed(CloseReason::GoingAway)));
+    }
+    tokio::time::timeout(Duration::from_secs(5), closing)
+        .await
+        .expect("a handler that is done is not waited for")
+        .unwrap();
+    assert_eq!(open_board(&app, Some("alice"), "one").await, Some(503));
 }

@@ -37,12 +37,15 @@ fn fail<S: serde::Serializer>(_: &str, _: S) -> Result<S::Ok, S::Error> {
 type Rechecks = Arc<Mutex<Vec<Result<&'static str, CloseReason>>>>;
 
 /// Admits everything but `Forbidden`. Each recheck takes the next answer of a script, and keeps
-/// the user when the script is empty. `hang` never answers.
+/// the user when the script is empty. In an outage it fails, or never answers when `hang` is set.
 #[derive(Default)]
 struct FakeGuard {
     rechecks: Rechecks,
+    outage_ends: Option<Instant>,
     hang: bool,
     users_seen: Arc<Mutex<Vec<String>>>,
+    /// When the rechecks began.
+    checked: Arc<Mutex<Vec<Instant>>>,
 }
 
 impl Guard for FakeGuard {
@@ -72,8 +75,12 @@ impl Guard for FakeGuard {
     }
 
     async fn recheck(&self, caller: &Caller) -> Result<Caller, CloseReason> {
-        if self.hang {
-            std::future::pending::<()>().await;
+        self.checked.lock().unwrap().push(Instant::now());
+        if self.outage_ends.is_some_and(|end| Instant::now() < end) {
+            if self.hang {
+                std::future::pending::<()>().await;
+            }
+            return Err(CloseReason::Unavailable);
         }
         let mut script = self.rechecks.lock().unwrap();
         match (!script.is_empty()).then(|| script.remove(0)) {
@@ -158,14 +165,30 @@ impl Client {
         H: FnOnce(Channel<G::Incoming, Out>) -> F + Send + 'static,
         F: Future<Output = ChannelResult> + Send + 'static,
     {
+        Self::connect_until(Shutdown::new(), guard, config, handler)
+    }
+
+    fn connect_until<G, H, F>(
+        shutdown: Shutdown,
+        guard: G,
+        config: ChannelConfig,
+        handler: H,
+    ) -> Self
+    where
+        G: Guard<Outgoing = Out>,
+        H: FnOnce(Channel<G::Incoming, Out>) -> F + Send + 'static,
+        F: Future<Output = ChannelResult> + Send + 'static,
+    {
         let (write, server_read) = pipe::unbounded();
         let (server_write, read) = pipe::channel(0);
         let socket = Socket {
             read: server_read,
             write: server_write,
         };
+        let open = shutdown.enter().expect("the server stops");
         let connection = tokio::spawn(async move {
-            run(socket, guard, user("alice"), &config, handler).await;
+            let _open = open;
+            run(socket, guard, user("alice"), &config, &shutdown, handler).await;
         });
         Self {
             write: Some(write),
@@ -354,26 +377,26 @@ async fn close_delivers_what_was_queued_and_ends_recv() {
 
 #[tokio::test(start_paused = true)]
 async fn a_failed_recheck_closes_at_once_and_nothing_more_goes_in_or_out() {
-    for reason in [
-        CloseReason::SessionEnded,
-        CloseReason::Denied,
-        CloseReason::Unavailable,
-    ] {
+    for reason in [CloseReason::SessionEnded, CloseReason::Denied] {
         let guard = FakeGuard {
             rechecks: Arc::new(Mutex::new(vec![Err(reason)])),
             ..Default::default()
         };
         let (received, mut inbox) = mpsc::channel::<Option<In>>(4);
-        let config = ChannelConfig::default();
+        // The handler and the client take longer than usual to notice the end.
+        let config = ChannelConfig {
+            write_timeout: Duration::from_secs(60),
+            handler_grace: Duration::from_secs(60),
+            ..Default::default()
+        };
         let recheck_every = config.recheck_every;
         let mut client = Client::connect(guard, config, move |mut channel: Channel<In, Out>| {
             async move {
-                // Busy until the revocation, with a message waiting and answers queued.
-                sleep(recheck_every - Duration::from_secs(1)).await;
+                // Busy until after the revocation, with a message waiting and answers queued.
                 for _ in 0..8 {
                     let _ = channel.sender().try_send(Out::Said("queued".into()));
                 }
-                sleep(Duration::from_secs(2)).await;
+                sleep(recheck_every).await;
                 received.send(channel.recv().await).await.unwrap();
                 assert!(channel.send(Out::Said("late".into())).await.is_err());
                 Ok(())
@@ -394,14 +417,168 @@ async fn a_failed_recheck_closes_at_once_and_nothing_more_goes_in_or_out() {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_recheck_that_hangs_closes_the_connection() {
+/// How long a channel stays open whose checks cannot be made for this long.
+async fn open_for(outage: u64, grace: u64, hang: bool) -> Option<Duration> {
+    let start = Instant::now();
     let guard = FakeGuard {
-        hang: true,
+        outage_ends: Some(start + Duration::from_secs(outage)),
+        hang,
         ..Default::default()
     };
-    let mut client = Client::connect(guard, ChannelConfig::default(), echo);
-    assert_eq!(client.next().await, Err(CloseReason::Unavailable));
+    let config = ChannelConfig {
+        outage_grace: Duration::from_secs(grace),
+        ..Default::default()
+    };
+    let mut client = Client::connect(guard, config, echo);
+    match timeout(Duration::from_secs(3600), client.next()).await {
+        Ok(end) => {
+            assert_eq!(end, Err(CloseReason::Unavailable));
+            Some(start.elapsed())
+        }
+        Err(_) => None,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_outage_closes_a_channel_when_no_check_succeeded_in_time() {
+    for hang in [false, true] {
+        for (grace, limit) in [(0, 30), (60, 90)] {
+            let limit = Duration::from_secs(limit);
+            assert_eq!(
+                open_for(3000, grace, hang).await,
+                Some(limit),
+                "hang: {hang}"
+            );
+        }
+        assert_eq!(open_for(80, 60, hang).await, None, "it was over before");
+        assert_eq!(open_for(20, 0, hang).await, None, "it was over before");
+    }
+}
+
+/// A session that ended during the outage is found out as soon as it is over.
+#[tokio::test(start_paused = true)]
+async fn a_check_that_fails_is_repeated_long_before_the_grace_is_over() {
+    let start = Instant::now();
+    let guard = FakeGuard {
+        outage_ends: Some(start + Duration::from_secs(40)),
+        rechecks: Arc::new(Mutex::new(vec![Err(CloseReason::SessionEnded)])),
+        ..Default::default()
+    };
+    let checked = guard.checked.clone();
+    let config = ChannelConfig {
+        outage_grace: Duration::from_secs(600),
+        ..Default::default()
+    };
+    let mut client = Client::connect(guard, config, echo);
+    assert_eq!(client.next().await, Err(CloseReason::SessionEnded));
+    assert!(
+        start.elapsed() <= Duration::from_secs(55),
+        "{:?}",
+        start.elapsed()
+    );
+    let checks = checked.lock().unwrap().len();
+    assert!(checks < 12, "{checks} checks against a store that is down");
+}
+
+/// They were opened together, as after a restart, and must not hit the session store together.
+#[tokio::test(start_paused = true)]
+async fn the_checks_of_many_channels_are_spread_and_none_is_late() {
+    let start = Instant::now();
+    let mut first = std::collections::HashSet::new();
+    let mut clients = Vec::new();
+    for _ in 0..50 {
+        let guard = FakeGuard::default();
+        clients.push((
+            guard.checked.clone(),
+            Client::connect(guard, ChannelConfig::default(), echo),
+        ));
+    }
+    for (_, client) in &mut clients {
+        let _ = timeout(Duration::from_millis(1), client.next()).await;
+    }
+    sleep(Duration::from_secs(85)).await;
+    for (checked, _) in &clients {
+        let checked = checked.lock().unwrap();
+        first.insert((checked[0] - start).as_millis());
+        let mut previous = start;
+        for at in checked.iter() {
+            let gap = (*at - previous).as_secs_f64();
+            assert!(
+                (14.9..=22.6).contains(&gap),
+                "{gap} seconds between two checks"
+            );
+            previous = *at;
+        }
+    }
+    assert!(first.len() > 25, "{} different moments", first.len());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_shutdown_ends_every_channel_in_order_and_waits_for_the_handlers() {
+    let shutdown = Shutdown::new();
+    let (cleaned_up, mut done) = mpsc::unbounded_channel();
+    let mut clients = Vec::new();
+    for _ in 0..20 {
+        let cleaned_up = cleaned_up.clone();
+        let handler = move |mut channel: Channel<In, Out>| async move {
+            channel.send(Out::Said("welcome".into())).await?;
+            sleep(Duration::from_secs(1)).await;
+            channel.send(Out::Said("queued".into())).await?;
+            // Received before the end, so it is still delivered.
+            assert_eq!(channel.recv().await, Some(In::Say("last".into())));
+            assert_eq!(channel.recv().await, None);
+            assert!(channel.send(Out::Said("late".into())).await.is_err());
+            sleep(Duration::from_secs(3)).await;
+            cleaned_up.send(()).unwrap();
+            Ok(())
+        };
+        clients.push(Client::connect_until(
+            shutdown.clone(),
+            FakeGuard::default(),
+            ChannelConfig::default(),
+            handler,
+        ));
+    }
+    for client in &mut clients {
+        assert_eq!(client.next().await, said("welcome"));
+        client.say("last");
+    }
+    sleep(Duration::from_millis(1100)).await;
+
+    let start = Instant::now();
+    let closing = tokio::spawn({
+        let shutdown = shutdown.clone();
+        async move {
+            shutdown.close_channels(Duration::from_secs(10)).await;
+            start.elapsed()
+        }
+    });
+    let ends = futures::future::join_all(clients.iter_mut().map(|client| async move {
+        assert_eq!(client.next().await, said("queued"));
+        assert_eq!(client.next().await, Err(CloseReason::GoingAway));
+        start.elapsed().as_millis()
+    }))
+    .await;
+    assert!(ends.iter().all(|end| *end <= 10_000), "{ends:?}");
+    let different: std::collections::HashSet<_> = ends.iter().collect();
+    assert!(
+        different.len() > 10,
+        "the clients come back spread out: {ends:?}"
+    );
+    assert!(shutdown.enter().is_none(), "no channel opens any more");
+
+    let took = closing.await.unwrap();
+    assert!(
+        took >= Duration::from_secs(3) && took <= Duration::from_secs(14),
+        "{took:?}"
+    );
+    let mut finished = 0;
+    while done.try_recv().is_ok() {
+        finished += 1;
+    }
+    assert_eq!(finished, 20, "no handler was dropped");
+    // With nothing open there is nothing to wait for.
+    shutdown.close_channels(Duration::from_secs(10)).await;
 }
 
 #[tokio::test(start_paused = true)]
@@ -452,7 +629,8 @@ async fn a_silent_client_is_closed_and_one_that_answers_pings_is_not() {
 #[tokio::test(start_paused = true)]
 async fn a_busy_handler_does_not_stop_pings_and_rechecks() {
     let guard = FakeGuard {
-        rechecks: Arc::new(Mutex::new(vec![Ok("alice"); 9])),
+        // At least one each 22.5 seconds.
+        rechecks: Arc::new(Mutex::new(vec![Ok("alice"); 13])),
         ..Default::default()
     };
     let rechecks = guard.rechecks.clone();

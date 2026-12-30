@@ -9,6 +9,9 @@ use std::fmt;
 pub enum CloseReason {
     /// The conversation is over: the handler returned, or the client closed. `1000`.
     Finished,
+    /// The server stops, for instance because a new version is deployed. Open the channel again,
+    /// and another instance answers. `1001`.
+    GoingAway,
     /// The other side sent something that is not a valid WebSocket message, or a message over the
     /// size limit. `1002`.
     Unreadable,
@@ -36,6 +39,7 @@ impl CloseReason {
     pub fn code(self) -> u16 {
         match self {
             Self::Finished => 1000,
+            Self::GoingAway => 1001,
             Self::Unreadable => 1002,
             Self::NothingAccepted => 1003,
             Self::Failed => 1011,
@@ -53,6 +57,7 @@ impl CloseReason {
         match code {
             // 1005 is what a WebSocket reports for a close frame without a code.
             1000 | 1005 => Self::Finished,
+            1001 => Self::GoingAway,
             1002 => Self::Unreadable,
             1003 => Self::NothingAccepted,
             1006 => Self::Lost,
@@ -81,6 +86,7 @@ impl fmt::Display for CloseReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Finished => "finished",
+            Self::GoingAway => "server stops",
             Self::Unreadable => "unreadable message",
             Self::NothingAccepted => "no messages accepted",
             Self::Failed => "internal error",
@@ -102,6 +108,7 @@ mod tests {
     fn every_reason_survives_the_wire() {
         for reason in [
             CloseReason::Finished,
+            CloseReason::GoingAway,
             CloseReason::Unreadable,
             CloseReason::NothingAccepted,
             CloseReason::Failed,
