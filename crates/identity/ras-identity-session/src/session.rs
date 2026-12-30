@@ -176,11 +176,11 @@ impl SessionService {
         }
 
         let now = unix_now();
-        let ttl = i64::try_from(self.config.jwt_ttl.as_secs()).unwrap_or(i64::MAX);
         let claims = JwtClaims {
             sub: crate::user_id(&identity),
-            exp: now.saturating_add(ttl),
+            exp: after(now, self.config.jwt_ttl),
             iat: now,
+            auth_time: Some(now),
             nbf: None,
             jti: Uuid::new_v4().to_string(),
             provider_id: identity.provider_id.clone(),
@@ -202,13 +202,7 @@ impl SessionService {
                     "sign-in refused: the credential changed in the meantime");
                 return Err(IdentityError::InvalidCredentials.into());
             }
-            if let Some(source) = &self.permissions_provider {
-                claims.permissions = source
-                    .get_permissions(&identity)
-                    .await?
-                    .into_iter()
-                    .collect();
-            }
+            claims.permissions = self.user_permissions(claims).await?;
             Ok(())
         })
         .await
@@ -236,6 +230,17 @@ impl SessionService {
         token
     }
 
+    /// What the user of `claims` may do outside of a tenant now.
+    async fn user_permissions(&self, claims: &JwtClaims) -> Result<HashSet<String>, SessionError> {
+        Ok(match &self.permissions_provider {
+            Some(source) => {
+                let permissions = source.get_permissions(&claims.identity()?).await?;
+                permissions.into_iter().collect()
+            }
+            None => HashSet::new(),
+        })
+    }
+
     /// Takes back the record of a session whose token is not handed out. A record that stays is
     /// harmless, since nobody has a token for it.
     async fn forget(&self, claims: &JwtClaims) {
@@ -251,6 +256,53 @@ impl SessionService {
             Some(keys) => keys.ring.sign(claims).map_err(crate::jwt_error),
             None => encode_jwt(claims, &self.config.jwt_secret, self.config.algorithm),
         }
+    }
+
+    /// Returns a new token for the session of `token`, valid for another
+    /// [`SessionConfig::jwt_ttl`]. With it a short `jwt_ttl` does not make users sign in often.
+    ///
+    /// The permissions are looked up again, and the membership of a session with a tenant. Email,
+    /// display name and metadata stay as they were at the sign-in.
+    ///
+    /// Both tokens belong to the same session. The old one stays valid until it expires, so two
+    /// browser tabs can share a session, and a client whose answer got lost can ask again. Ending
+    /// the session ends both.
+    ///
+    /// The new token expires no later than [`SessionConfig::max_session_lifetime`] after the
+    /// sign-in. Once that is reached, a renewal still looks up the permissions, but no longer moves
+    /// the expiry.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`verify_session`](Self::verify_session) and of the permission sources, so an
+    /// expired token cannot be renewed, and [`SessionError::NotATenantMember`] when the user left
+    /// the tenant. [`SessionError::InvalidConfig`] when the service does not record sessions:
+    /// nothing could stop somebody with a stolen token then.
+    pub async fn renew_session(&self, token: &str) -> Result<String, SessionError> {
+        let store = self.recorded()?;
+        let current = self.verify_session(token).await?;
+        let now = unix_now();
+        let signed_in = current.auth_time.unwrap_or(current.iat);
+        let latest = after(signed_in, self.config.max_session_lifetime);
+        let mut next = JwtClaims {
+            iat: now,
+            auth_time: Some(signed_in),
+            exp: after(now, self.config.jwt_ttl).min(latest).max(current.exp),
+            ..current
+        };
+        // Asked for a session with a tenant too, because it refuses an account that is disabled.
+        let permissions = self.user_permissions(&next).await?;
+        match &mut next.tenant {
+            Some(tenant) => {
+                tenant.permissions = self.tenant_permissions(&next.sub, &tenant.id).await?;
+            }
+            None => next.permissions = permissions,
+        }
+        // The session may have ended in the meantime, and then stays ended.
+        if !store.extend(&next.sub, &next.jti, next.exp).await? {
+            return Err(SessionError::SessionNotFound);
+        }
+        self.sign(&next)
     }
 
     /// Exchanges the session of `token` for one that is limited to `tenant`.
@@ -285,9 +337,8 @@ impl SessionService {
         // No limit: a switch replaces a session, and must not end another one for it.
         let token = self
             .issue(next.clone(), None, async |claims| {
-                let permissions = self.tenant_permissions(&current.sub, tenant).await?;
-                if let Some(tenant) = &mut claims.tenant {
-                    tenant.permissions = permissions.into_iter().collect();
+                if let Some(claim) = &mut claims.tenant {
+                    claim.permissions = self.tenant_permissions(&current.sub, tenant).await?;
                 }
                 Ok(())
             })
@@ -310,21 +361,22 @@ impl SessionService {
         &self,
         user_id: &str,
         tenant: &str,
-    ) -> Result<Vec<String>, SessionError> {
+    ) -> Result<HashSet<String>, SessionError> {
         let permissions = match &self.tenant_permissions {
             Some(tenants) if !tenant.is_empty() => {
                 tenants.tenant_permissions(user_id, tenant).await?
             }
             _ => None,
         };
-        permissions.ok_or_else(|| {
+        let permissions = permissions.ok_or_else(|| {
             tracing::warn!(
                 user = %sanitize_log_detail(user_id),
                 tenant = %sanitize_log_detail(tenant),
-                "tenant switch refused: not a member"
+                "session refused: not a member of the tenant"
             );
             SessionError::NotATenantMember
-        })
+        })?;
+        Ok(permissions.into_iter().collect())
     }
 
     /// Verifies a token and returns its claims: the signature, the times, the issuer and audience,
@@ -390,11 +442,12 @@ impl SessionService {
     }
 
     /// The store, or an error for a service that does not record sessions. Such a service cannot
-    /// end one, and must not look as if it had.
+    /// end one, and must not look as if it had. Nor may it renew one that it could not end.
     fn recorded(&self) -> Result<&dyn SessionStore, SessionError> {
         self.store.as_deref().ok_or_else(|| {
             SessionError::InvalidConfig(
-                "a session cannot be ended without `enforce_active_sessions`".to_string(),
+                "a session cannot be ended or renewed without `enforce_active_sessions`"
+                    .to_string(),
             )
         })
     }
@@ -407,6 +460,11 @@ pub(crate) fn unix_now() -> i64 {
         .map_or(0, |since| {
             i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
         })
+}
+
+/// The Unix second `duration` after `start`.
+fn after(start: i64, duration: std::time::Duration) -> i64 {
+    start.saturating_add(i64::try_from(duration.as_secs()).unwrap_or(i64::MAX))
 }
 
 /// The claim checks of `verify_session`: expiry without leeway, `iat` and `nbf` with
@@ -449,7 +507,8 @@ fn check_claims(
 }
 
 #[cfg(test)]
-mod tests;
-
+mod renewal_tests;
 #[cfg(test)]
 mod tenant_tests;
+#[cfg(test)]
+mod tests;

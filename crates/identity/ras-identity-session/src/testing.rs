@@ -16,7 +16,8 @@ use uuid::Uuid;
 /// ```
 ///
 /// It uses user IDs of its own, so it can share a database with other tests, and removes what it
-/// recorded. It cannot tell whether reads come from a replica that lags, nor whether a session can
+/// recorded. It cannot tell whether reads come from a replica that lags, whether
+/// [`SessionStore::extend`] stored the new expiry, nor whether a session can
 /// slip through while all sessions of its user end; that takes a test which holds up the database.
 pub async fn session_store_contract(store: Arc<dyn SessionStore>) {
     let store = Contract {
@@ -27,6 +28,7 @@ pub async fn session_store_contract(store: Arc<dyn SessionStore>) {
     store.ends_only_what_it_is_asked_to().await.unwrap();
     store.keeps_unusual_ids_apart().await.unwrap();
     store.ends_the_oldest_above_the_limit().await.unwrap();
+    store.extends_only_what_is_recorded().await.unwrap();
     store.holds_under_concurrent_calls().await.unwrap();
 }
 
@@ -161,6 +163,25 @@ impl Contract {
         );
         self.store.remove_user(&user).await?;
         self.store.remove_user(&other).await?;
+        Ok(())
+    }
+
+    async fn extends_only_what_is_recorded(&self) -> Checked {
+        let [user, other] = ["extended", "not extended"].map(|name| self.user(name));
+        let later = self.now + 7_200;
+        assert!(!self.store.extend(&user, "a", later).await?, "nothing yet");
+        assert!(!self.store.is_active(&user, "a").await?, "still nothing");
+
+        self.store.insert(self.session(&user, "a", 0), None).await?;
+        assert!(!self.store.extend(&other, "a", later).await?);
+        assert!(!self.store.extend(&user, "b", later).await?);
+        for expires_at in [later, later, self.now] {
+            assert!(self.store.extend(&user, "a", expires_at).await?);
+            assert!(self.store.is_active(&user, "a").await?);
+        }
+        assert!(self.store.remove(&user, "a").await?);
+        assert!(!self.store.extend(&user, "a", later).await?, "it ended");
+        assert!(!self.store.is_active(&user, "a").await?, "it stays ended");
         Ok(())
     }
 

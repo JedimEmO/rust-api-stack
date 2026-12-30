@@ -64,7 +64,7 @@ map these user IDs to your own account IDs in the application.
 
 The permissions are copied into the JWT when the session begins.
 They are not reloaded on each request,
-so a permission change reaches a user at their next login,
+so a permission change reaches a user at their next login or [renewal](#renewing-a-session),
 or sooner if you end their session.
 
 ## Sessions and revocation
@@ -103,6 +103,36 @@ When the store fails, requests are answered with 503 and nobody is signed out.
 
 Turn `enforce_active_sessions` off to do without a store.
 Any instance then accepts a valid token until it expires, and no session can end before that.
+
+## Renewing a session
+
+A token that lives for a day carries permissions that can be a day old.
+One that lives for fifteen minutes would make people sign in all the time.
+`renew_session` lets you choose the short one:
+
+```rust,ignore
+let config = SessionConfig::new(secret, issuer, audience)?
+    .with_jwt_ttl(Duration::from_secs(15 * 60))
+    .with_max_session_lifetime(Duration::from_secs(30 * 24 * 3600));
+
+// In an endpoint that needs a signed-in caller, with the token of the request:
+let token = sessions.renew_session(token).await?;
+```
+
+The new token is valid for another `jwt_ttl`, with the permissions the user has now.
+The client asks for it some time before the old one expires; an expired token cannot be renewed.
+
+Both tokens belong to the same session, and the old one stays valid until it expires.
+So two browser tabs do not sign each other out, and a client that lost the answer asks again.
+A sign-out ends both.
+
+Someone who stole a token can renew it too, until the session ends.
+`max_session_lifetime`, 30 days by default, is the end in any case, counted from the sign-in.
+This is why a renewal needs the session store:
+with `enforce_active_sessions` off it is an error, because nothing could end the session earlier.
+
+The [multi-instance example](https://github.com/JedimEmO/rust-api-stack/tree/master/examples/multi-instance)
+has such an endpoint.
 
 ## Tenants
 

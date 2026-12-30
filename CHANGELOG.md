@@ -31,6 +31,9 @@ Each crate has its own version;
   A WebSocket service sees only the connections and topics of the connection's tenant.
   See the [tenancy guide](documentation/src/tenancy.md).
 - `ras-auth-core` 0.4.0: `TenantId`, `TenantOwned`, `confirm_tenant`, `require_tenant` and `refuse_tenant`.
+- `ras-identity-session` 0.6.0: `SessionService::renew_session` returns a new token for a session, with the current permissions,
+  so `jwt_ttl` can be short without making users sign in often.
+  `SessionConfig::max_session_lifetime` limits the time since the sign-in.
 - `ras-identity-session` 0.6.0: `SessionService::switch_tenant` exchanges a session for one limited to a tenant,
   `end_tenant_sessions` ends a user's sessions in one, and `with_tenant_permissions` sets where memberships come from.
 - `ras-identity-session` 0.6.0: the `SessionStore` trait, for sessions that several instances share.
@@ -81,7 +84,8 @@ Each crate has its own version;
   `ras-jsonrpc-bidirectional-types` 0.5.0, `ras-jsonrpc-bidirectional-server` 0.6.0, `ras-jsonrpc-bidirectional-client` 0.6.0,
   `ras-observability-core` 0.3.0 and `ras-observability-otel` 0.3.0.
   Bump them together.
-- **Breaking:** `ras-identity-session` 0.6.0: `JwtClaims` has a new field `tenant`,
+- **Breaking:** `ras-identity-session` 0.6.0: `JwtClaims` has the new fields `tenant` and `auth_time`,
+  `SessionConfig` has `max_session_lifetime`,
   and `SessionError` the new variants `NotATenantMember` and `Unavailable`.
 - **Breaking:** `ras-identity-session` 0.6.0: `end_session` takes the `AuthenticatedUser` in place of the `jti`, and returns a `Result`.
   `start_cleanup_task`, `cleanup_expired_sessions` and `active_session_count` are gone;

@@ -2,12 +2,15 @@ use crate::{DEFAULT_MAX_SESSIONS_PER_USER, JwtAlgorithm, SessionError};
 use std::collections::HashSet;
 use std::time::Duration;
 
-const DEFAULT_JWT_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+const DEFAULT_JWT_TTL: Duration = DAY;
+const DEFAULT_MAX_SESSION_LIFETIME: Duration = Duration::from_secs(30 * DAY.as_secs());
 
 /// Session/JWT configuration.
 ///
 /// Permission semantics: the permissions granted at [`crate::SessionService::begin_session`]
-/// are frozen into the JWT and are **not** reloaded on verify. With the default
+/// are frozen into the JWT and are **not** reloaded on verify;
+/// [`crate::SessionService::renew_session`] looks them up again. With the default
 /// `enforce_active_sessions: true`, ending a session takes effect at once; otherwise grants are
 /// fixed for `jwt_ttl` (default 24h).
 ///
@@ -23,6 +26,9 @@ pub struct SessionConfig {
     /// How long a token is valid. Whole seconds count: `exp` is a number of seconds, so
     /// anything under one second is refused.
     pub jwt_ttl: Duration,
+    /// How long after the sign-in [`crate::SessionService::renew_session`] can move the end of a
+    /// session. It does not shorten `jwt_ttl`. Default 30 days.
+    pub max_session_lifetime: Duration,
     /// Whether sessions are recorded in a [`crate::SessionStore`], and a token is refused once
     /// its session ended. On by default. Without it, a token works until it expires.
     pub enforce_active_sessions: bool,
@@ -51,6 +57,7 @@ impl std::fmt::Debug for SessionConfig {
         f.debug_struct("SessionConfig")
             .field("jwt_secret", &"[REDACTED]")
             .field("jwt_ttl", &self.jwt_ttl)
+            .field("max_session_lifetime", &self.max_session_lifetime)
             .field("enforce_active_sessions", &self.enforce_active_sessions)
             .field("algorithm", &self.algorithm)
             .field("iss", &self.iss)
@@ -73,6 +80,7 @@ impl SessionConfig {
         let config = Self {
             jwt_secret: jwt_secret.into(),
             jwt_ttl: DEFAULT_JWT_TTL,
+            max_session_lifetime: DEFAULT_MAX_SESSION_LIFETIME,
             enforce_active_sessions: true,
             algorithm: JwtAlgorithm::HS256,
             iss: Some(issuer.into()),
@@ -94,6 +102,7 @@ impl SessionConfig {
         let config = Self {
             jwt_secret: jwt_secret.into(),
             jwt_ttl: DEFAULT_JWT_TTL,
+            max_session_lifetime: DEFAULT_MAX_SESSION_LIFETIME,
             enforce_active_sessions: true,
             algorithm: JwtAlgorithm::HS256,
             iss: None,
@@ -118,6 +127,7 @@ impl SessionConfig {
         let config = Self {
             jwt_secret: String::new(),
             jwt_ttl: DEFAULT_JWT_TTL,
+            max_session_lifetime: DEFAULT_MAX_SESSION_LIFETIME,
             enforce_active_sessions: true,
             algorithm: JwtAlgorithm::HS256,
             iss: Some(issuer.into()),
@@ -139,6 +149,18 @@ impl SessionConfig {
     /// Cap concurrently tracked sessions per user. Must be at least 1.
     pub fn with_max_sessions_per_user(mut self, max: usize) -> Self {
         self.max_sessions_per_user = max;
+        self
+    }
+
+    /// Set how long a token is valid.
+    pub fn with_jwt_ttl(mut self, ttl: Duration) -> Self {
+        self.jwt_ttl = ttl;
+        self
+    }
+
+    /// Set how long after the sign-in a session can be renewed.
+    pub fn with_max_session_lifetime(mut self, lifetime: Duration) -> Self {
+        self.max_session_lifetime = lifetime;
         self
     }
 

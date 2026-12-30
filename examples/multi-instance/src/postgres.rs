@@ -140,6 +140,26 @@ impl SessionStore for Postgres {
             .map_err(SessionError::unavailable)
     }
 
+    /// Needs no lock: when the session ends at the same moment, one of the two waits for the other.
+    async fn extend(
+        &self,
+        user_id: &str,
+        session_id: &str,
+        expires_at: i64,
+    ) -> Result<bool, SessionError> {
+        sqlx::query(
+            "UPDATE sessions SET expires_at = greatest(expires_at, $3)
+             WHERE user_id = $1 AND id = $2",
+        )
+        .bind(user_id)
+        .bind(session_id)
+        .bind(expires_at)
+        .execute(&self.pool)
+        .await
+        .map(|updated| updated.rows_affected() == 1)
+        .map_err(SessionError::unavailable)
+    }
+
     async fn remove(&self, user_id: &str, session_id: &str) -> Result<bool, SessionError> {
         sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND id = $2")
             .bind(user_id)

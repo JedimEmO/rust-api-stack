@@ -95,19 +95,15 @@ pub async fn build_application(
     }
 
     // Create session service from configuration
-    let session_config = SessionConfig {
-        jwt_secret: config.auth.jwt_secret.clone(),
-        jwt_ttl: std::time::Duration::from_secs(
-            u64::try_from(config.auth.jwt_ttl_seconds).unwrap_or(0),
-        ),
-        enforce_active_sessions: true,
-        algorithm: JwtAlgorithm::from_name(&config.auth.jwt_algorithm)
-            .unwrap_or(JwtAlgorithm::HS256),
-        iss: Some("bidirectional-chat".to_string()),
-        aud: Some("bidirectional-chat".to_string()),
-        require_iss_aud: true,
-        max_sessions_per_user: ras_identity_session::DEFAULT_MAX_SESSIONS_PER_USER,
-    };
+    let jwt_ttl = u64::try_from(config.auth.jwt_ttl_seconds).unwrap_or(0);
+    let mut session_config = SessionConfig::new(
+        &config.auth.jwt_secret,
+        "bidirectional-chat",
+        "bidirectional-chat",
+    )?
+    .with_jwt_ttl(std::time::Duration::from_secs(jwt_ttl));
+    session_config.algorithm =
+        JwtAlgorithm::from_name(&config.auth.jwt_algorithm).unwrap_or(JwtAlgorithm::HS256);
     info!(
         "Creating session service with JWT TTL: {} seconds",
         config.auth.jwt_ttl_seconds

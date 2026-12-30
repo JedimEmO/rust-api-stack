@@ -32,7 +32,9 @@ pub async fn app(
         store.add_user(name, &hash, "plans", role).await?;
     }
 
-    let config = SessionConfig::new(signing_key, "multi-instance", "multi-instance")?;
+    // Short, since a client renews its token. Permissions are at most this old.
+    let config = SessionConfig::new(signing_key, "multi-instance", "multi-instance")?
+        .with_jwt_ttl(Duration::from_secs(15 * 60));
     let sessions = Arc::new(SessionService::new(config)?.with_session_store(store.clone()));
     sessions.register_provider(Box::new(users)).await;
 

@@ -21,6 +21,7 @@
 //! [`InMemorySessionStore`] is per process: a restart ends every session, and another instance
 //! refuses the tokens of this one. Several instances share a store of your own. Permissions are
 //! copied into the token at login and are not reloaded on verify.
+//! [`SessionService::renew_session`] returns a new token with the current ones.
 //!
 //! [`SessionService::switch_tenant`] exchanges a session for one that is limited to a tenant, with
 //! the permissions a `ras_identity_core::TenantPermissions` source gives the user there.

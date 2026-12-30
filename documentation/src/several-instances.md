@@ -24,7 +24,7 @@ Its tests run three server processes, then stop one, kill another and cut the da
 
 ## Sessions
 
-A `SessionStore` has five methods:
+A `SessionStore` has six methods:
 
 ```rust,ignore
 let sessions = SessionService::new(config)?.with_session_store(Arc::new(store));
@@ -97,6 +97,7 @@ In Kubernetes that is `terminationGracePeriodSeconds`.
 
 With HMAC, all instances get the same secret.
 Changing it signs everybody out, because the service accepts one secret at a time.
+If you need to change keys while people are signed in, start with an asymmetric key.
 
 A [key ring](asymmetric-sessions.md#rotating-the-key) can change keys without that,
 but each instance has its own ring in memory.
@@ -111,8 +112,11 @@ These limits count in one process, so the total is the limit times the number of
 - `max_connections`, `max_connections_per_user` and `max_anonymous_connections` of a channel service
 - the five password hashes at a time of a `LocalUserProvider`
 
-There is no limit on requests or login attempts.
-Put one in front of the instances, where it sees all of them.
+Nothing limits requests or login attempts, and there is no lockout after wrong passwords.
+Before you go live, put a limit on the sign-in endpoint in your proxy or gateway, where it sees all instances.
+Without one, anybody can try passwords as fast as your servers check them.
+Inside a channel no proxy can count, so the server does:
+see `messages_per_second` in the [limits of a channel](macros/channel-service.md#limits).
 
 The JWKS and OpenID Connect discovery caches are per instance as well, and need no sharing.
 

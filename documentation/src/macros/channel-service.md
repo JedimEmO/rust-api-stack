@@ -326,6 +326,8 @@ The price is that somebody who signs out during the outage stays connected as lo
 | Field | Default | What it limits |
 |---|---|---|
 | `max_message_size` | 64 KiB | One message from a client. A larger one closes the channel. |
+| `messages_per_second` | 100 | Messages from one connection, over time. Pings count too. |
+| `message_burst` | 200 | Messages that a quiet client may send at once. |
 | `queue` | 64 | Outgoing messages that wait for a slow client. |
 | `recheck_every` | 30 s | The longest time between two checks of the session and the access. |
 | `outage_grace` | 0 s | How much longer a channel stays open when the checks cannot be made. |
@@ -336,11 +338,13 @@ The price is that somebody who signs out during the outage stays connected as lo
 | `max_connections_per_user` | 32 | The connections of one user. |
 | `max_anonymous_connections` | 5 000 | The connections of all anonymous callers together. |
 
-There is no limit on the number of messages per second.
+A client that sends faster is not disconnected, and no message is lost.
+The server just reads no faster, so the rest waits in the network and then at the client.
+Refused messages count as well, because each can cost a call to `authorize_<resource>`.
+Lower the limit when a message is expensive to handle.
+
 The server reads the next message only when the handler takes the previous one,
 so a client cannot fill the memory.
-What a message costs is for your code to limit,
-and a message that is refused still costs one call to `authorize_<resource>`.
 
 ### Stopping the server
 
@@ -404,6 +408,10 @@ In a native client that is what answers the pings of the server.
 A request that the server refuses gives `ClientError::Refused` with the HTTP status.
 A browser hides that status from the page, which gets `ClientError::Connection` instead.
 
+A channel closes with `SessionEnded` when the token it was opened with expires,
+also when the client has [renewed](../identity-and-sessions.md#renewing-a-session) its session since.
+Give each new token to `set_bearer_token`, and open the channel again before you ask the user to sign in.
+
 The client does not reconnect.
 Events are lost while a client is away, and only you know how to catch up;
 opening the channel and then loading the board again is often enough.
@@ -416,7 +424,7 @@ In the other order, an event between the two steps is lost.
 | `NothingAccepted` | 1003 | The channel only sends, and the client sent something. |
 | `Failed` | 1011 | The handler failed, or returned `AccessError::Internal`. |
 | `Unavailable` | 1013 | The server could not check the session or the access. Try again later. |
-| `SessionEnded` | 4401 | Sign in again. |
+| `SessionEnded` | 4401 | The session ended or the token expired. Open again with a renewed token, or sign in again. |
 | `Denied` | 4403 | The caller may not use this channel, or not any more. |
 | `Idle` | 4408 | The client was silent for too long. |
 | `Lost` | none | The connection broke. |

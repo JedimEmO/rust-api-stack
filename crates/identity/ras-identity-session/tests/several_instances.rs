@@ -45,6 +45,9 @@ impl SessionStore for SharedStore {
     async fn is_active(&self, user_id: &str, session_id: &str) -> Result<bool, SessionError> {
         self.reach()?.is_active(user_id, session_id).await
     }
+    async fn extend(&self, user_id: &str, id: &str, expires: i64) -> Result<bool, SessionError> {
+        self.reach()?.extend(user_id, id, expires).await
+    }
     async fn remove(&self, user_id: &str, session_id: &str) -> Result<bool, SessionError> {
         self.reach()?.remove(user_id, session_id).await
     }
@@ -323,6 +326,7 @@ async fn an_unreachable_store_is_an_outage_and_not_a_bad_token() {
     for failed in [
         sign_in(&service, "alice").await.map(drop),
         service.switch_tenant(&token, "acme").await.map(drop),
+        service.renew_session(&token).await.map(drop),
         service.end_session(&user).await,
         service.end_user_sessions("any:alice").await.map(drop),
         service

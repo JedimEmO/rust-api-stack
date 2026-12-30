@@ -140,6 +140,15 @@ impl Instance {
         request.bearer_auth(token).send().await.unwrap().status()
     }
 
+    async fn renew(&self, token: &str) -> Result<String, StatusCode> {
+        let request = self.http.post(format!("{}/sessions/current", self.url));
+        let response = request.bearer_auth(token).send().await.unwrap();
+        match response.status() {
+            StatusCode::CREATED => Ok(response.json::<Session>().await.unwrap().token),
+            refused => Err(refused),
+        }
+    }
+
     async fn post_note(&self, token: &str, text: &str) -> StatusCode {
         let request = self
             .http
@@ -257,6 +266,70 @@ async fn a_session_works_and_ends_on_every_instance() {
     let everywhere = first.status(Method::DELETE, "/sessions", &there);
     assert_eq!(everywhere.await, 200);
     assert_eq!(second.status(Method::GET, NOTES, &there).await, 401);
+    drop(instances);
+    database.drop().await;
+}
+
+/// The contract cannot see the expiry, which decides when the record is deleted.
+#[tokio::test]
+#[ignore = "needs Postgres; see the module documentation"]
+async fn a_renewal_moves_the_expiry_unless_the_session_ends_first() {
+    let database = Database::create().await;
+    let store = Postgres::connect(&database.url()).await.unwrap();
+    let mut other = PgConnection::connect(&database.url()).await.unwrap();
+    let user = "local:ada";
+    let session = ActiveSession::new("one", user, 0, 1_000);
+    store.insert(session, None).await.unwrap();
+    for (expires_at, expected) in [(2_000, 2_000), (1_500, 2_000)] {
+        assert!(store.extend(user, "one", expires_at).await.unwrap());
+        let stored: i64 = sqlx::query_scalar("SELECT expires_at FROM sessions")
+            .fetch_one(&mut other)
+            .await
+            .unwrap();
+        assert_eq!(stored, expected);
+    }
+
+    // The session ends while a renewal is waiting for the row.
+    let mut ending = other.begin().await.unwrap();
+    sqlx::query("DELETE FROM sessions")
+        .execute(&mut *ending)
+        .await
+        .unwrap();
+    let extend = tokio::spawn({
+        let store = store.clone();
+        async move { store.extend("local:ada", "one", 3_000).await }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!extend.is_finished());
+    ending.commit().await.unwrap();
+    assert!(!extend.await.unwrap().unwrap());
+    assert!(!store.is_active(user, "one").await.unwrap());
+    other.close().await.unwrap();
+    database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres; see the module documentation"]
+async fn a_session_is_renewed_at_any_instance_and_channels_stay_open() {
+    let database = Database::create().await;
+    let instances = Instance::three(&database);
+    let [first, second, third] = &instances;
+    let old = first.sign_in("alice").await.unwrap();
+    let mut channel = first.follow(&old).await;
+
+    let new = second.renew(&old).await.unwrap();
+    assert_eq!(third.status(Method::GET, NOTES, &new).await, 200);
+    // Longer than the time between two checks of the channel.
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    assert_eq!(third.post_note(&new, "still here").await, 201);
+    next(&mut channel, 5).await.unwrap();
+
+    // The tokens share a session, so signing out with one ends both.
+    let sign_out = third.status(Method::DELETE, "/sessions/current", &new);
+    assert_eq!(sign_out.await, 200);
+    assert_eq!(first.renew(&old).await, Err(StatusCode::UNAUTHORIZED));
+    assert_eq!(second.status(Method::GET, NOTES, &old).await, 401);
+    assert_eq!(closed(&mut channel, 6).await, CloseReason::SessionEnded);
     drop(instances);
     database.drop().await;
 }

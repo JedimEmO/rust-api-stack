@@ -2,6 +2,7 @@
 
 use crate::boards::{BoardStore, Note, Role};
 use async_trait::async_trait;
+use axum::http::{HeaderMap, header::AUTHORIZATION};
 use ras_auth_core::{AccessError, AccessResult, AuthenticatedUser};
 use ras_channel_core::ChannelResult;
 use ras_channel_macro::channel_service;
@@ -44,6 +45,12 @@ rest_service!({
     },
     endpoints: [
         POST UNAUTHORIZED sessions(Login) -> Session,
+
+        /// A new token for the session of this request.
+        POST WITH_PERMISSIONS([]) sessions/current() -> Session {
+            access: in_handler,
+            headers: true,
+        },
 
         /// Sign out here.
         DELETE WITH_PERMISSIONS([]) sessions/current() -> () { access: in_handler },
@@ -112,6 +119,22 @@ impl BoardServiceTrait for Boards {
     async fn post_sessions(&self, login: Login) -> RestResult<Session> {
         let payload = json!({ "username": login.username, "password": login.password });
         match self.sessions.begin_session("local", payload).await {
+            Ok(token) => Ok(RestResponse::created(Session { token })),
+            Err(error) => Err(session_error(error)),
+        }
+    }
+
+    async fn post_sessions_current(
+        &self,
+        _user: &AuthenticatedUser,
+        headers: HeaderMap,
+    ) -> RestResult<Session> {
+        let token = headers
+            .get(AUTHORIZATION)
+            .and_then(|value| value.to_str().ok()?.split_once(' '))
+            .map(|(_scheme, token)| token.trim())
+            .ok_or_else(|| RestError::unauthorized("A bearer token is required"))?;
+        match self.sessions.renew_session(token).await {
             Ok(token) => Ok(RestResponse::created(Session { token })),
             Err(error) => Err(session_error(error)),
         }

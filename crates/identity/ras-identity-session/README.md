@@ -9,8 +9,8 @@ With HMAC (`HS256`, `HS384` or `HS512`), one shared secret both signs and verifi
 With an asymmetric key, such as `EdDSA` on Ed25519 or `ES256`, the issuer holds the private key,
 and other services verify through its published JWKS.
 
-The service does not issue refresh tokens.
-It verifies its own tokens only;
+A client renews its token before it expires; there are no separate refresh tokens.
+The service verifies its own tokens only;
 for an OpenID Connect provider's `id_token`, see `ras-identity-oidc`.
 
 ## Installation
@@ -89,6 +89,19 @@ If one person should keep one account across several providers,
 map these user IDs to your own account ID in your application.
 The session service does not link identities.
 
+## Renewing a session
+
+`renew_session` returns a new token for the same session, valid for another `jwt_ttl`.
+It looks up the permissions again:
+
+```rust
+let token = session_service.renew_session(&token).await?;
+```
+
+The old token stays valid until it expires, and ending the session ends both.
+An expired token cannot be renewed, and no renewal reaches past `max_session_lifetime` after the sign-in.
+It needs a session store, so it fails when `enforce_active_sessions` is off.
+
 ## Sessions in a tenant
 
 A session starts without a tenant.
@@ -121,13 +134,14 @@ shows the services that require such a session.
 | Field | Default | Meaning |
 |---|---|---|
 | `jwt_ttl` | 24 hours | Token lifetime, a `std::time::Duration`. At least one second. |
+| `max_session_lifetime` | 30 days | How long after the sign-in a session can be renewed. |
 | `algorithm` | `JwtAlgorithm::HS256` | HMAC algorithm. Tokens with any other `alg` header are rejected. Not used with a key ring. |
 | `enforce_active_sessions` | `true` | Record the active sessions, so they can be ended. |
 | `max_sessions_per_user` | 32 | Recorded sessions per user; the oldest ends when there is one more. |
 | `iss`, `aud` | the arguments | Written into each token and required to match on verify. |
 
-Change a field with struct update syntax, for example
-`SessionConfig { jwt_ttl: std::time::Duration::from_secs(3600), ..config }`.
+Change a field with a method such as `with_jwt_ttl`, or with struct update syntax, for example
+`SessionConfig { algorithm: JwtAlgorithm::HS512, ..config }`.
 `SessionService::new` validates the config again, so an invalid edit fails there.
 
 The secret is used as raw bytes; a hex string is not decoded.

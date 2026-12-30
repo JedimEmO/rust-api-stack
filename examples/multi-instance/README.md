@@ -40,6 +40,13 @@ token=$(curl -fsS http://127.0.0.1:3001/api/sessions \
 curl -i http://127.0.0.1:3002/api/boards/plans/notes -H "authorization: Bearer $token"
 ```
 
+A token is valid for 15 minutes. Renew it at any instance before that:
+
+```bash
+token=$(curl -fsS -X POST http://127.0.0.1:3001/api/sessions/current \
+  -H "authorization: Bearer $token" | jq -r .token)
+```
+
 Sign out at the second, and the first refuses the session as well:
 
 ```bash

@@ -75,7 +75,6 @@ impl From<&JwtClaims> for ActiveSession {
 /// - Two calls of [`remove`](Self::remove) for one session do not both return `true`.
 /// - A failure is an error, never an answer. [`SessionError::unavailable`] wraps it; the request
 ///   is then answered with 503, and nobody is signed out or let in.
-///
 /// - [`remove_user`](Self::remove_user) and [`remove_tenant`](Self::remove_tenant) leave no session
 ///   behind whose [`insert`](Self::insert) completed before they did. A tenant switch records the
 ///   new session and then removes the old one, and must not slip through between the two. In
@@ -100,6 +99,16 @@ pub trait SessionStore: Send + Sync {
     /// Whether the session is recorded. Every authenticated request asks this. The expiry was
     /// checked before.
     async fn is_active(&self, user_id: &str, session_id: &str) -> Result<bool, SessionError>;
+
+    /// Moves the expiry of a session to `expires_at`, unless it is later already. Returns whether the
+    /// session was recorded. One that ended is not recorded again, so this has to be one step:
+    /// `UPDATE … WHERE` in a database, a script in Redis.
+    async fn extend(
+        &self,
+        user_id: &str,
+        session_id: &str,
+        expires_at: i64,
+    ) -> Result<bool, SessionError>;
 
     /// Ends one session. Returns whether it was recorded.
     async fn remove(&self, user_id: &str, session_id: &str) -> Result<bool, SessionError>;
@@ -217,6 +226,20 @@ impl SessionStore for InMemorySessionStore {
         )
     }
 
+    async fn extend(
+        &self,
+        user_id: &str,
+        session_id: &str,
+        expires_at: i64,
+    ) -> Result<bool, SessionError> {
+        let mut state = self.write();
+        let mut sessions = state.users.get_mut(user_id).into_iter().flatten();
+        let session = sessions.find(|session| session.id == session_id);
+        Ok(session
+            .map(|session| session.expires_at = session.expires_at.max(expires_at))
+            .is_some())
+    }
+
     async fn remove(&self, user_id: &str, session_id: &str) -> Result<bool, SessionError> {
         Ok(self
             .write()
@@ -264,5 +287,12 @@ mod tests {
 
         store.insert(session("d", now), None).await.unwrap();
         assert_eq!(store.len(), 3, "once per interval");
+
+        // An extended session stays, and one is never cut short.
+        assert!(store.extend("d", "id", now + 60).await.unwrap());
+        assert!(store.extend("b", "id", now).await.unwrap());
+        store.write().next_sweep = Instant::now();
+        store.insert(session("e", now + 60), None).await.unwrap();
+        assert_eq!(store.len(), 4);
     }
 }

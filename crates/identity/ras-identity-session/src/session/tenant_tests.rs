@@ -9,7 +9,7 @@ use tokio::sync::Notify;
 const SECRET: &str = "f27929932dc7269b950dc1e5c064111f105c67036a7386ca";
 
 /// Accepts any payload as `{"user": <subject>}`.
-struct AnyUser;
+pub(super) struct AnyUser;
 
 #[async_trait::async_trait]
 impl IdentityProvider for AnyUser {
@@ -31,21 +31,21 @@ impl IdentityProvider for AnyUser {
 /// Memberships as `(user, tenant) -> permissions`. With `gate`, every lookup reads its answer,
 /// announces itself and then waits.
 #[derive(Default)]
-struct Members {
+pub(super) struct Members {
     rows: Mutex<HashMap<(String, String), Vec<String>>>,
-    gate: Option<(Notify, Notify)>,
+    pub(super) gate: Option<(Notify, Notify)>,
     lookups: AtomicUsize,
 }
 
 impl Members {
-    fn set(&self, user: &str, tenant: &str, permissions: &[&str]) {
+    pub(super) fn set(&self, user: &str, tenant: &str, permissions: &[&str]) {
         self.rows.lock().unwrap().insert(
             (user.to_string(), tenant.to_string()),
             permissions.iter().map(|p| p.to_string()).collect(),
         );
     }
 
-    fn remove(&self, user: &str, tenant: &str) {
+    pub(super) fn remove(&self, user: &str, tenant: &str) {
         let key = (user.to_string(), tenant.to_string());
         self.rows.lock().unwrap().remove(&key);
     }
@@ -69,7 +69,7 @@ impl TenantPermissions for Members {
     }
 }
 
-fn members() -> Members {
+pub(super) fn members() -> Members {
     let members = Members::default();
     members.set("any:alice", "acme", &["admin"]);
     members.set("any:alice", "globex", &["viewer"]);
@@ -77,12 +77,15 @@ fn members() -> Members {
     members
 }
 
-async fn service_with(members: Arc<Members>, config: SessionConfig) -> Arc<SessionService> {
+pub(super) async fn service_with(
+    members: Arc<Members>,
+    config: SessionConfig,
+) -> Arc<SessionService> {
     recorded(members, config).await.0
 }
 
 /// A service, and the store it records sessions in.
-async fn recorded(
+pub(super) async fn recorded(
     members: Arc<Members>,
     config: SessionConfig,
 ) -> (Arc<SessionService>, Arc<InMemorySessionStore>) {
@@ -98,21 +101,21 @@ async fn recorded(
     (Arc::new(service), store)
 }
 
-async fn user_of(service: &SessionService, token: &str) -> AuthenticatedUser {
+pub(super) async fn user_of(service: &SessionService, token: &str) -> AuthenticatedUser {
     let claims = service.verify_session(token).await.unwrap();
     claims.try_into().unwrap()
 }
 
-fn config() -> SessionConfig {
+pub(super) fn config() -> SessionConfig {
     SessionConfig::new(SECRET, "ras-test", "ras-test").unwrap()
 }
 
-async fn sign_in(service: &SessionService, user: &str) -> String {
+pub(super) async fn sign_in(service: &SessionService, user: &str) -> String {
     let payload = serde_json::json!({ "user": user });
     service.begin_session("any", payload).await.unwrap()
 }
 
-fn permissions(names: &[&str]) -> HashSet<String> {
+pub(super) fn permissions(names: &[&str]) -> HashSet<String> {
     names.iter().map(|name| name.to_string()).collect()
 }
 
@@ -236,7 +239,7 @@ async fn ending_the_sessions_of_a_member_touches_no_other_session() {
     assert_eq!(alive().await, [false, false, false, true, false]);
 }
 
-fn gated() -> Arc<Members> {
+pub(super) fn gated() -> Arc<Members> {
     let mut members = members();
     members.gate = Some((Notify::new(), Notify::new()));
     Arc::new(members)

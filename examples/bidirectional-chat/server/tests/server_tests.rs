@@ -8,7 +8,7 @@ use bidirectional_chat_server::config::{
 use bidirectional_chat_server::{ApplicationDependencies, build_application};
 use config::{Config as FileConfig, File};
 use ras_identity_local::LocalUserProvider;
-use ras_identity_session::{JwtAlgorithm, SessionConfig};
+use ras_identity_session::SessionConfig;
 use std::sync::Arc;
 use tempfile::TempDir;
 
@@ -128,18 +128,13 @@ fn config_example_loads_with_session_compatible_secret() -> Result<()> {
 
     config.validate()?;
 
-    let session_config = SessionConfig {
-        jwt_secret: config.auth.jwt_secret,
-        jwt_ttl: std::time::Duration::from_secs(
-            u64::try_from(config.auth.jwt_ttl_seconds).unwrap_or(0),
-        ),
-        enforce_active_sessions: true,
-        algorithm: JwtAlgorithm::HS256,
-        iss: Some("bidirectional-chat".to_string()),
-        aud: Some("bidirectional-chat".to_string()),
-        require_iss_aud: true,
-        max_sessions_per_user: ras_identity_session::DEFAULT_MAX_SESSIONS_PER_USER,
-    };
+    let jwt_ttl = u64::try_from(config.auth.jwt_ttl_seconds).unwrap_or(0);
+    let session_config = SessionConfig::new(
+        config.auth.jwt_secret,
+        "bidirectional-chat",
+        "bidirectional-chat",
+    )?
+    .with_jwt_ttl(std::time::Duration::from_secs(jwt_ttl));
 
     session_config.validate()?;
 

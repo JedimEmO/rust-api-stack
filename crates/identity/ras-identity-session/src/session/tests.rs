@@ -322,6 +322,7 @@ fn planted_claims(sub: &str, jti: &str, iat: i64, exp: i64) -> JwtClaims {
         sub: sub.to_string(),
         exp,
         iat,
+        auth_time: None,
         nbf: None,
         jti: jti.to_string(),
         provider_id: "local".to_string(),
@@ -361,6 +362,7 @@ fn s2_iss_and_aud_are_required_by_default() {
     let literal = SessionConfig {
         jwt_secret: TEST_SECRET.to_string(),
         jwt_ttl: Duration::from_secs(3600),
+        max_session_lifetime: Duration::from_secs(3600),
         enforce_active_sessions: true,
         algorithm: JwtAlgorithm::HS256,
         iss: None,

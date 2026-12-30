@@ -11,7 +11,7 @@ use ras_identity_oauth2::{
     InMemoryStateStore, OAuth2AuthPayload, OAuth2Config, OAuth2Provider, OAuth2ProviderConfig,
     OAuth2Response,
 };
-use ras_identity_session::{JwtAlgorithm, JwtAuthProvider, SessionConfig, SessionService};
+use ras_identity_session::{JwtAuthProvider, SessionConfig, SessionService};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -189,17 +189,8 @@ fn create_oauth2_provider(config: &AppConfig) -> Result<OAuth2Provider> {
 
 /// Initialize the session service
 fn create_session_service(config: &AppConfig) -> Result<SessionService> {
-    let session_config = SessionConfig {
-        jwt_secret: config.jwt_secret.clone(),
-        jwt_ttl: std::time::Duration::from_secs(24 * 60 * 60),
-        // Enabled so logout/revocation actually invalidates a session.
-        enforce_active_sessions: true,
-        algorithm: JwtAlgorithm::HS256,
-        iss: Some("oauth2-demo".to_string()),
-        aud: Some("oauth2-demo".to_string()),
-        require_iss_aud: true,
-        max_sessions_per_user: ras_identity_session::DEFAULT_MAX_SESSIONS_PER_USER,
-    };
+    // Sessions are recorded by default, so signing out ends one at once.
+    let session_config = SessionConfig::new(&config.jwt_secret, "oauth2-demo", "oauth2-demo")?;
 
     let permissions_provider = Arc::new(GoogleOAuth2Permissions::new());
     let session_service = SessionService::new(session_config)

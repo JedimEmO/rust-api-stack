@@ -1,4 +1,6 @@
+use crate::SessionError;
 use ras_auth_core::{AuthError, AuthenticatedUser, TenantId};
+use ras_identity_core::VerifiedIdentity;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -9,6 +11,10 @@ pub struct JwtClaims {
     pub sub: String,
     pub exp: i64,
     pub iat: i64,
+    /// When the user signed in, in Unix seconds. It stays the same when the session is renewed or
+    /// changes its tenant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_time: Option<i64>,
     /// Not-before. Optional; when present the token is rejected until then
     /// (with [`crate::CLOCK_SKEW_LEEWAY_SECS`] leeway).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -30,6 +36,21 @@ pub struct JwtClaims {
     pub iss: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aud: Option<String>,
+}
+
+impl JwtClaims {
+    /// The identity the provider verified at the sign-in.
+    pub(crate) fn identity(&self) -> Result<VerifiedIdentity, SessionError> {
+        let subject = self.sub.strip_prefix(&self.provider_id);
+        let subject = subject.and_then(|rest| rest.strip_prefix(':'));
+        Ok(VerifiedIdentity {
+            provider_id: self.provider_id.clone(),
+            subject: subject.ok_or(SessionError::InvalidSession)?.to_string(),
+            email: self.email.clone(),
+            display_name: self.display_name.clone(),
+            metadata: self.metadata.clone(),
+        })
+    }
 }
 
 /// The tenant of a session, and what the user may do there.
