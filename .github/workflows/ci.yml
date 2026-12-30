@@ -181,6 +181,30 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  multi-instance:
+    name: several instances on one database
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v6.0.2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Stop, kill and disconnect server processes
+        run: cargo test -p multi-instance-example --locked -- --ignored
+        env:
+          DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres
+
   msrv:
     name: Minimum Rust version
     runs-on: ubuntu-latest

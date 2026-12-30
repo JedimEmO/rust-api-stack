@@ -31,4 +31,5 @@
 - [Identity and sessions](identity-and-sessions.md)
   - [Signing in with OpenID Connect](openid-connect.md)
   - [Asymmetric sessions and JWKS](asymmetric-sessions.md)
+- [Running several instances](several-instances.md)
 - [Observability](observability.md)

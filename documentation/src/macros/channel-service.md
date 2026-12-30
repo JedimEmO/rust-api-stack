@@ -273,7 +273,7 @@ What a room is and who hears what is up to you;
 a `tokio::sync::broadcast` as above, or a map of senders as in the
 [chat example](https://github.com/JedimEmO/rust-api-stack/tree/master/examples/bidirectional-chat), is a few lines.
 Both reach the clients of one process.
-With several server processes, a message broker has to carry the events between them.
+With [several server processes](../several-instances.md#channels), a message broker has to carry the events between them.
 
 ### Mounting it
 

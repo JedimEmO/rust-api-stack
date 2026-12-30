@@ -164,6 +164,7 @@ The other examples:
 | [`bidirectional-chat`](examples/bidirectional-chat/) | Chat over a WebSocket channel and REST, with a terminal client and persistence |
 | [`file-service-example`](examples/file-service-example/) | File uploads and downloads with streaming and auth |
 | [`file-service-wasm`](examples/file-service-wasm/) | File service OpenAPI output and a TypeScript client generated from it |
+| [`multi-instance`](examples/multi-instance/) | Several server processes on one Postgres database |
 | [`multi-tenant`](examples/multi-tenant/) | Two tenants on one server, with sessions limited to a tenant |
 | [`rest-wasm-example`](examples/rest-wasm-example/) | REST OpenAPI output, per-user access checks and a TypeScript client generated from it |
 | [`wasm-ui-demo`](examples/wasm-ui-demo/) | Browser UI in Rust with Dominator and the generated JSON-RPC client |

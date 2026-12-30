@@ -94,6 +94,7 @@ let sessions = SessionService::new(config)?.with_session_store(Arc::new(Postgres
 
 Every authenticated request asks the store once.
 When the store fails, requests are answered with 503 and nobody is signed out.
+[Running several instances](several-instances.md) covers the store and everything else the instances share.
 
 Turn `enforce_active_sessions` off to do without a store.
 Any instance then accepts a valid token until it expires, and no session can end before that.

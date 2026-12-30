@@ -37,6 +37,7 @@ Each crate has its own version;
   Pass one to `SessionService::with_session_store` or `SessionValidator::with_session_store`.
   The `testing` feature has `session_store_contract`, which checks an implementation.
 - `ras-identity-session` 0.6.0: `SessionService::end_user_sessions` ends all sessions of a user.
+- `ras-identity-session` 0.6.0: `SessionError::is_outage`, for the choice between 401 and 503 at a sign-in endpoint.
 - `ras-auth-core` 0.4.0: `AuthenticatedUser::session_id` and `with_session_id`.
 - `ras-identity-local` 0.3.1: the `LocalUserStore` trait and `LocalUserProvider::with_store`, for users in a database,
   and `LocalUserProvider::hash_password`.
@@ -45,6 +46,7 @@ Each crate has its own version;
 - `ras-jsonrpc-bidirectional-server` 0.6.0: `MessageHandler::scope_topic`.
 - OpenAPI and OpenRPC documents mark an operation that needs a tenant with `x-tenant-required`.
 - `ras-permission-manifest` 0.2.0: `TenantInfo`, and `PermissionManifest::tenant_exempt_operations`.
+- `multi-instance`, an example: any number of server processes on one Postgres database, with tests that stop and kill them.
 - `multi-tenant`, an example: two tenants on one server, with tests that try every route across them.
 - `ras-auth-core` 0.4.0: `AccessError`, `AccessResult` and `log_access_denied`.
 - `ras-rest-core` 0.3.0, `ras-file-core` 0.3.0, `ras-jsonrpc-bidirectional-server` 0.6.0:
@@ -115,6 +117,8 @@ Each crate has its own version;
 - `ras-file-macro` 0.4.0, `ras-file-core` 0.3.0: rejected requests, and the detail of `UploadFailed` and `DownloadFailed`, were not logged.
 - `ras-identity-session` 0.6.0, `ras-jwt-core` 0.1.1: a good token was answered with 401 while the JWKS could not be fetched.
   It is a 503 now.
+- `ras-identity-oidc` 0.1.1, `ras-identity-oauth2` 0.4.1: a login that is refused, such as one with a stale `state`,
+  is `IdentityError::InvalidCredentials`. It was a `ProviderError`, like an outage of the provider.
 - `ras-identity-session` 0.6.0: a login waited for the slow identity provider of another login.
 - `ras-identity-oauth2` 0.4.1: the `Debug` output of `PkceChallenge` contained the code verifier.
 - An outage of the auth provider is logged at `error`, also where a public endpoint continues with an anonymous caller.
@@ -129,7 +133,8 @@ Each crate has its own version;
 
 ### Documentation
 
-- Guides on [resource access](documentation/src/resource-access.md) and [tenancy](documentation/src/tenancy.md).
+- Guides on [resource access](documentation/src/resource-access.md), [tenancy](documentation/src/tenancy.md)
+  and [running several instances](documentation/src/several-instances.md).
 - The tutorial declares the resources its later chapters check, and tells an outage from a bad token.
 - The OpenID Connect guide passes on the `iss` parameter, without which some providers' logins are refused.
 - Corrected the advice to override `AuthProvider::check_permissions` for tenant rules:
