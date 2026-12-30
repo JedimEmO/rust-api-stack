@@ -6,7 +6,7 @@ and `JwtAuthProvider` lets the generated services accept that JWT as their `Auth
 
 Tokens are signed in one of two ways.
 With HMAC (`HS256`, `HS384` or `HS512`), one shared secret both signs and verifies.
-With an asymmetric key (`EdDSA` on Ed25519, or `ES256`), the issuer holds the private key,
+With an asymmetric key, such as `EdDSA` on Ed25519 or `ES256`, the issuer holds the private key,
 and other services verify through its published JWKS.
 
 The service does not issue refresh tokens.
@@ -253,7 +253,7 @@ including one "signed" with the public key as the HMAC secret.
 `JwtAuthProvider` maps an expired token to `AuthError::TokenExpired`,
 a store or a key set that cannot be reached to `AuthError::Internal`, which becomes a 503,
 and every other failure to `AuthError::InvalidToken`.
-It builds the `AuthenticatedUser` from the `sub`, `permissions` and `metadata` claims,
+It builds the `AuthenticatedUser` from the `sub`, `permissions`, `tenant` and `metadata` claims,
 so `user_id` is the provider-scoped user ID described above.
 
 ## Sessions and revocation
