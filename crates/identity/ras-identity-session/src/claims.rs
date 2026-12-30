@@ -18,16 +18,29 @@ pub struct JwtClaims {
     pub provider_id: String,
     pub email: Option<String>,
     pub display_name: Option<String>,
+    /// What the user may do. Empty in a session that is limited to a tenant; its permissions are in
+    /// [`TenantClaim`].
     pub permissions: HashSet<String>,
-    /// The tenant the session is limited to, and that `permissions` apply in. Set by
+    /// The tenant the session is limited to. Set by
     /// [`SessionService::switch_tenant`](crate::SessionService::switch_tenant).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tenant: Option<String>,
+    pub tenant: Option<TenantClaim>,
     pub metadata: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub iss: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aud: Option<String>,
+}
+
+/// The tenant of a session, and what the user may do there.
+///
+/// The permissions are here and not in [`JwtClaims::permissions`], so that a verifier that does not
+/// know tenants sees a user without permissions. It would otherwise take an administrator of one
+/// tenant for an administrator of the whole service.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TenantClaim {
+    pub id: String,
+    pub permissions: HashSet<String>,
 }
 
 impl TryFrom<JwtClaims> for AuthenticatedUser {
@@ -36,14 +49,17 @@ impl TryFrom<JwtClaims> for AuthenticatedUser {
     /// The user the verified claims describe. An empty tenant makes the token invalid, rather than
     /// a session without a tenant.
     fn try_from(claims: JwtClaims) -> Result<Self, AuthError> {
-        let tenant = claims
-            .tenant
-            .map(TenantId::new)
-            .transpose()
-            .map_err(|_| AuthError::InvalidToken)?;
+        let (tenant, permissions) = match claims.tenant {
+            Some(TenantClaim { id, permissions }) => {
+                let id = TenantId::new(id).map_err(|_| AuthError::InvalidToken)?;
+                (Some(id), permissions)
+            }
+            None => (None, claims.permissions),
+        };
         Ok(Self::new(claims.sub)
-            .with_permissions(claims.permissions)
+            .with_permissions(permissions)
             .with_tenant(tenant)
+            .with_session_id(claims.jti)
             .with_metadata(claims.metadata))
     }
 }

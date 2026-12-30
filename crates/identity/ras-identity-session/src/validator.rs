@@ -1,5 +1,5 @@
-use crate::{JwtClaims, SessionError};
-use ras_auth_core::{AuthError, AuthFuture, AuthProvider};
+use crate::{JwtClaims, SessionError, SessionStore};
+use ras_auth_core::{AuthFuture, AuthProvider};
 use ras_jwt_core::{JwtValidator, KeySource, Validation};
 use std::sync::Arc;
 
@@ -11,11 +11,14 @@ use std::sync::Arc;
 ///
 /// The checks are those of [`JwtValidator`]: the algorithm pinned to the key, the
 /// signature, `exp`, `nbf` and `iat` with a 60 second leeway, and the issuer and
-/// audience. There is no session registry on this side, so a session the issuer ended
-/// stays valid here until its token expires. Keep the issuer's `jwt_ttl` short.
+/// audience. A session the issuer ended stays valid here until its token expires, unless
+/// the validator can look into the issuer's session store; see
+/// [`with_session_store`](Self::with_session_store). Without it, keep the issuer's
+/// `jwt_ttl` short.
 #[derive(Clone)]
 pub struct SessionValidator {
     validator: JwtValidator,
+    store: Option<Arc<dyn SessionStore>>,
 }
 
 impl SessionValidator {
@@ -33,18 +36,34 @@ impl SessionValidator {
     pub fn with_validation(keys: Arc<dyn KeySource>, validation: Validation) -> Self {
         Self {
             validator: JwtValidator::new(keys, validation),
+            store: None,
         }
+    }
+
+    /// Refuses a session that is not active in `store`, the one the issuer records them in.
+    pub fn with_session_store(mut self, store: Arc<dyn SessionStore>) -> Self {
+        self.store = Some(store);
+        self
     }
 
     /// Verifies `token` and returns its claims.
     ///
-    /// An expired token gives [`SessionError::TokenExpired`], and every other
-    /// refusal [`SessionError::JwtError`].
+    /// An expired token gives [`SessionError::TokenExpired`], a session that ended
+    /// [`SessionError::SessionNotFound`], and every other refusal [`SessionError::JwtError`].
+    /// [`SessionError::Unavailable`] is no refusal: the keys or the session store could not be
+    /// reached.
     pub async fn verify(&self, token: &str) -> Result<JwtClaims, SessionError> {
-        self.validator
-            .validate::<JwtClaims>(token)
+        let claims: JwtClaims = self
+            .validator
+            .validate(token)
             .await
-            .map_err(crate::jwt_error)
+            .map_err(crate::jwt_error)?;
+        if let Some(store) = &self.store
+            && !store.is_active(&claims.sub, &claims.jti).await?
+        {
+            return Err(SessionError::SessionNotFound);
+        }
+        Ok(claims)
     }
 }
 
@@ -67,16 +86,6 @@ impl JwksAuthProvider {
 
 impl AuthProvider for JwksAuthProvider {
     fn authenticate(&self, token: String) -> AuthFuture<'_> {
-        Box::pin(async move {
-            let claims = self
-                .validator
-                .verify(&token)
-                .await
-                .map_err(|err| match err {
-                    SessionError::TokenExpired => AuthError::TokenExpired,
-                    _ => AuthError::InvalidToken,
-                })?;
-            claims.try_into()
-        })
+        Box::pin(async move { self.validator.verify(&token).await?.try_into() })
     }
 }

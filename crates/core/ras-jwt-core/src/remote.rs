@@ -95,10 +95,31 @@ struct State {
     fetched_at: Option<Instant>,
     /// When the last fetch was attempted, successful or not.
     attempted_at: Option<Instant>,
+    /// Whether that fetch failed.
+    failed: bool,
     /// Counts completed fetch attempts, so a waiter can tell that one happened.
     generation: u64,
     /// Key IDs a fetch did not contain, with the time the mark expires.
     unknown: HashMap<String, Instant>,
+}
+
+impl State {
+    fn candidates(&self, kid: &str) -> Vec<Arc<VerificationKey>> {
+        let keys = self.keys.as_ref();
+        keys.map(|keys| keys.candidates(Some(kid)))
+            .unwrap_or_default()
+    }
+
+    /// The answer for a key ID the held set does not contain, when no fetch may be made for it.
+    /// It is only known to be missing when the last fetch succeeded.
+    fn without_key(&self) -> Result<Vec<Arc<VerificationKey>>, JwtError> {
+        if self.failed {
+            return Err(JwtError::KeysUnavailable(
+                "the last JWKS fetch failed".to_string(),
+            ));
+        }
+        Ok(Vec::new())
+    }
 }
 
 /// A JWKS document fetched over HTTP and cached.
@@ -122,6 +143,8 @@ struct State {
 ///
 /// When a fetch fails, the previous set stays in use, for as long as
 /// [`RemoteJwksConfig::max_stale`] allows. By default that is until a fetch succeeds.
+/// Nothing is known about any other key ID then, so its token is refused with
+/// [`JwtError::KeysUnavailable`] and not as signed by an unknown key.
 pub struct RemoteJwks {
     url: String,
     client: Arc<dyn HttpClient>,
@@ -261,6 +284,7 @@ impl RemoteJwks {
         let mut state = self.write();
         state.generation += 1;
         state.attempted_at = Some(now);
+        state.failed = result.is_err();
         match result {
             Ok(keys) => {
                 state
@@ -366,10 +390,11 @@ impl KeySource for RemoteJwks {
         let generation = {
             let state = self.read();
             let now = Instant::now();
-            if state.unknown.get(kid).is_some_and(|expires| *expires > now)
-                || !self.fetch_allowed(&state, now)
-            {
+            if state.unknown.get(kid).is_some_and(|expires| *expires > now) {
                 return Ok(Vec::new());
+            }
+            if !self.fetch_allowed(&state, now) {
+                return state.without_key();
             }
             state.generation
         };
@@ -379,18 +404,16 @@ impl KeySource for RemoteJwks {
         if fetched_meanwhile {
             // Another caller fetched while we waited. Its answer may predate this
             // token's key, so the key ID is not marked unknown on its account.
-            return Ok(self
-                .cached()
-                .map(|keys| keys.candidates(Some(kid)))
-                .unwrap_or_default());
+            let state = self.read();
+            let found = state.candidates(kid);
+            return if found.is_empty() {
+                state.without_key()
+            } else {
+                Ok(found)
+            };
         }
-        if self.fetch_locked().await.is_err() {
-            return Ok(Vec::new());
-        }
-        let found = self
-            .cached()
-            .map(|keys| keys.candidates(Some(kid)))
-            .unwrap_or_default();
+        self.fetch_locked().await?;
+        let found = self.read().candidates(kid);
         if found.is_empty() {
             self.mark_unknown(kid);
         }

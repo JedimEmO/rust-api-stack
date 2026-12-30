@@ -10,6 +10,7 @@ It shows:
 - different permissions for the same user in each tenant
 - a store whose every query takes the tenant, and answers the membership in the same read
 - removing a member, which ends their sessions in that tenant
+- signing out, with `SessionService::end_session`
 
 The [tenancy guide](../../documentation/src/tenancy.md) explains the parts.
 

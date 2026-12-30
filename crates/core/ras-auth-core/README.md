@@ -102,8 +102,7 @@ impl AuthProvider for ServiceAuthProvider {
 
 Notice that `authenticate` is still required.
 It is what runs when there is no request:
-the plain `authorize_request` and `resolve_caller` pass empty extensions,
-and a WebSocket service calls `authenticate` directly, both at the upgrade and when it revalidates a session.
+the plain `authorize_request` and `resolve_caller` pass empty extensions.
 A provider whose decision *needs* the extensions should reject there, as this one does.
 
 Extensions are set by code on the server, so a client cannot forge them the way it can a header.

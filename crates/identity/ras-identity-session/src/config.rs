@@ -8,9 +8,8 @@ const DEFAULT_JWT_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 ///
 /// Permission semantics: the permissions granted at [`crate::SessionService::begin_session`]
 /// are frozen into the JWT and are **not** reloaded on verify. With the default
-/// `enforce_active_sessions: true`, revoking a session (`end_session`) takes
-/// effect immediately per-`jti`; otherwise grants are fixed for `jwt_ttl`
-/// (default 24h).
+/// `enforce_active_sessions: true`, ending a session takes effect at once; otherwise grants are
+/// fixed for `jwt_ttl` (default 24h).
 ///
 /// `iss` and `aud` are **required by default**: [`SessionConfig::new`] and
 /// [`crate::SessionService::new`] fail unless both are set (see
@@ -18,17 +17,14 @@ const DEFAULT_JWT_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 /// deployment explicitly opts out with [`SessionConfig::allow_unscoped_tokens`].
 /// This keeps tokens minted for one service from being accepted by another that
 /// shares the same secret.
-///
-/// When `enforce_active_sessions` is on, expired entries are only swept lazily
-/// (at most once per minute, from `begin_session`/`verify_session`), so start
-/// [`crate::SessionService::start_cleanup_task`] to keep the store bounded during
-/// traffic lulls.
 #[derive(Clone)]
 pub struct SessionConfig {
     pub jwt_secret: String,
     /// How long a token is valid. Whole seconds count: `exp` is a number of seconds, so
     /// anything under one second is refused.
     pub jwt_ttl: Duration,
+    /// Whether sessions are recorded in a [`crate::SessionStore`], and a token is refused once
+    /// its session ended. On by default. Without it, a token works until it expires.
     pub enforce_active_sessions: bool,
     pub algorithm: JwtAlgorithm,
     /// Expected token issuer. Encoded into new tokens and verified on
@@ -44,9 +40,8 @@ pub struct SessionConfig {
     /// Set to false via [`SessionConfig::allow_unscoped_tokens`] only for
     /// single-service deployments that never share a secret.
     pub require_iss_aud: bool,
-    /// Maximum concurrently tracked sessions per `sub` when
-    /// `enforce_active_sessions` is on. Once reached, the oldest session (by
-    /// `iat`) is evicted when a new one begins. Default 32.
+    /// Maximum concurrently recorded sessions per `sub`. Once reached, the oldest session (by
+    /// `iat`) ends when a new one begins. Default 32.
     pub max_sessions_per_user: usize,
 }
 

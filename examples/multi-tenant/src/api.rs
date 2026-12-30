@@ -40,6 +40,9 @@ rest_service!({
         /// Sign in. The session has no tenant yet, and no permissions.
         POST UNAUTHORIZED sessions(Login) -> Session,
 
+        /// Sign out.
+        DELETE WITH_PERMISSIONS([]) sessions/current() -> () { access: in_handler, tenant: none },
+
         /// The tenants the caller can work in.
         GET WITH_PERMISSIONS([]) tenants() -> Vec<String> { access: in_handler, tenant: none },
 
@@ -97,8 +100,14 @@ impl TrackerServiceTrait for Tracker {
         let payload = json!({ "username": login.username, "password": login.password });
         match self.sessions.begin_session("local", payload).await {
             Ok(token) => Ok(RestResponse::created(Session { token })),
-            Err(error) => Err(RestError::with_internal(401, "Sign-in failed", error)),
+            Err(error) => Err(session_error(error, "Sign-in failed")),
         }
+    }
+
+    async fn delete_sessions_current(&self, user: &AuthenticatedUser) -> RestResult<()> {
+        let ended = self.sessions.end_session(user).await;
+        ended.map_err(|error| session_error(error, "Not signed in"))?;
+        Ok(RestResponse::ok(()))
     }
 
     async fn get_tenants(&self, user: &AuthenticatedUser) -> RestResult<Vec<String>> {
@@ -121,7 +130,7 @@ impl TrackerServiceTrait for Tracker {
             Ok(token) => Ok(RestResponse::created(Session { token })),
             // The same answer whether the tenant exists or not.
             Err(SessionError::NotATenantMember) => Err(RestError::not_found("No such tenant")),
-            Err(error) => Err(RestError::with_internal(401, "Sign in again", error)),
+            Err(error) => Err(session_error(error, "Sign in again")),
         }
     }
 
@@ -185,9 +194,19 @@ impl TrackerServiceTrait for Tracker {
         if !removed.map_err(AccessError::internal)? {
             return Err(RestError::not_found("No such member"));
         }
+        // When this fails the member may still be signed in, so the caller has to know.
         self.sessions
             .end_tenant_sessions(&user_id, tenant.as_str())
-            .await;
+            .await
+            .map_err(AccessError::internal)?;
         Ok(RestResponse::ok(()))
+    }
+}
+
+/// An outage is answered with 503. A client that got 401 would throw a good session away.
+fn session_error(error: SessionError, refused: &'static str) -> RestError {
+    match error {
+        SessionError::Unavailable(_) => RestError::with_internal(503, "Try again later", error),
+        _ => RestError::with_internal(401, refused, error),
     }
 }

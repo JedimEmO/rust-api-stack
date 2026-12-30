@@ -109,6 +109,7 @@ A user who is not a member gets `SessionError::NotATenantMember`, whether the te
 Permissions are not reloaded into a token.
 When a member is removed or loses a permission, change the membership first
 and then call `end_tenant_sessions(user_id, tenant)`.
+It fails when the session store does, and the sessions then go on.
 
 The [tenancy guide](https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/tenancy.md)
 shows the services that require such a session.
@@ -121,8 +122,8 @@ shows the services that require such a session.
 |---|---|---|
 | `jwt_ttl` | 24 hours | Token lifetime, a `std::time::Duration`. At least one second. |
 | `algorithm` | `JwtAlgorithm::HS256` | HMAC algorithm. Tokens with any other `alg` header are rejected. Not used with a key ring. |
-| `enforce_active_sessions` | `true` | Keep a registry of live sessions, so they can be revoked. |
-| `max_sessions_per_user` | 32 | Sessions per user in the registry; the oldest is evicted at the cap. |
+| `enforce_active_sessions` | `true` | Record the active sessions, so they can be ended. |
+| `max_sessions_per_user` | 32 | Recorded sessions per user; the oldest ends when there is one more. |
 | `iss`, `aud` | the arguments | Written into each token and required to match on verify. |
 
 Change a field with struct update syntax, for example
@@ -203,9 +204,10 @@ let auth_provider = JwksAuthProvider::new(validator);
 `JwksAuthProvider` is an `AuthProvider`, like `JwtAuthProvider`, and goes to the same builder method.
 `RemoteJwks::new` takes any `HttpClient`; `ReqwestHttpClient` is one implementation.
 
-There is one difference from verifying in the issuer: this side has no session registry.
+There is one difference from verifying in the issuer: this side does not know which sessions ended.
 A session the issuer ended with `end_session` stays valid here until its token expires.
-Keep `jwt_ttl` short when sessions are verified this way.
+Keep `jwt_ttl` short when sessions are verified this way,
+or give the validator the issuer's store with `with_session_store`.
 
 The audience matters more here, too.
 A `SessionValidator` for `orders` refuses a token issued for `billing`,
@@ -246,34 +248,45 @@ including one "signed" with the public key as the HMAC secret.
 2. `exp` is in the future. There is no leeway on expiry.
 3. `iat`, and `nbf` when present, are no more than 60 seconds in the future.
 4. `iss` and `aud` match the configured values, when configured.
-5. With `enforce_active_sessions`, the token's `jti` is still in the session registry.
+5. With `enforce_active_sessions`, the session is still recorded.
 
-`JwtAuthProvider` maps an expired token to `AuthError::TokenExpired`
+`JwtAuthProvider` maps an expired token to `AuthError::TokenExpired`,
+a store or a key set that cannot be reached to `AuthError::Internal`, which becomes a 503,
 and every other failure to `AuthError::InvalidToken`.
 It builds the `AuthenticatedUser` from the `sub`, `permissions` and `metadata` claims,
 so `user_id` is the provider-scoped user ID described above.
 
 ## Sessions and revocation
 
-With `enforce_active_sessions` on, `begin_session` records each token's `jti`,
-and `end_session(jti)` removes it, so the token stops working at once:
+With `enforce_active_sessions` on, `begin_session` records each session,
+and a session that ends is refused from then on:
 
 ```rust
-let claims = session_service.verify_session(&token).await?;
-session_service.end_session(&claims.jti).await;
+// In a sign-out handler, with the `AuthenticatedUser` it received:
+session_service.end_session(&user).await?;
+
+// Everything a user has, for instance after a password change:
+session_service.end_user_sessions("local:alice").await?;
 ```
 
-There is no call that ends all of one user's sessions.
+The records live in a `SessionStore`.
+`InMemorySessionStore`, the default, belongs to one process:
+a restart ends every session, and an instance accepts only the tokens it issued.
+Several instances need a store they share:
 
-The registry lives in process memory.
-A restart ends every session,
-and in a deployment with several instances, each instance accepts only the tokens it issued.
-Turn `enforce_active_sessions` off to accept any valid, unexpired token on any instance;
-`end_session` then has no effect, and a token stays valid until `exp`.
+```rust
+let session_service = SessionService::new(session_config)?
+    .with_session_store(Arc::new(my_store));
+```
 
-Expired sessions are removed from the registry lazily,
-at most once a minute, when `begin_session` or `verify_session` runs.
-Call `start_cleanup_task(interval)` on the `Arc<SessionService>` to sweep them during quiet periods too.
+The trait has five methods, and its documentation lists what they must guarantee.
+The `testing` feature has `session_store_contract`, a function that checks yours.
+
+A store that fails gives `SessionError::Unavailable`.
+Nobody is signed out by that, and nobody is let in.
+
+With `enforce_active_sessions` off there are no records.
+Any instance accepts a valid token until `exp`, and the `end_` methods return an error.
 
 ## Permissions are fixed at login
 
@@ -288,9 +301,11 @@ Keep `jwt_ttl` short when permissions change often and revocation is off.
 - `sub`: the user ID, `"<provider_id>:<subject>"`.
 - `exp` and `iat`: expiry and issue time, in Unix seconds. `nbf` is read when present but never written.
 - `iss` and `aud`: the configured issuer and audience, when set. `aud` is a single string.
-- `jti`: a random UUID that identifies the session.
+- `jti`: a random UUID that identifies the session. Handlers see it as `AuthenticatedUser::session_id`.
 - `provider_id`: the identity provider that verified the login, such as `local` or `oauth2:google`.
 - `email`, `display_name`, `permissions` and `metadata`, from the identity and the permission source.
+- `tenant`: in a session limited to a tenant, its `id` and the `permissions` there. `permissions` above is then empty,
+  so a verifier that does not know about tenants grants nothing.
 
 The claims are signed, not encrypted.
 Anyone holding the token can read them, so keep secrets out of identity metadata.

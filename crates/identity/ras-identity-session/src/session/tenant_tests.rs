@@ -1,9 +1,9 @@
 use super::*;
-use crate::{JwtAuthProvider, validator::JwksAuthProvider, validator::SessionValidator};
+use crate::{JwksAuthProvider, JwtAuthProvider, SessionValidator};
 use ras_auth_core::{AuthError, AuthProvider};
 use ras_identity_core::{IdentityResult, StaticPermissions, VerifiedIdentity};
-use std::collections::HashSet;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::Notify;
 
 const SECRET: &str = "f27929932dc7269b950dc1e5c064111f105c67036a7386ca";
@@ -34,7 +34,7 @@ impl IdentityProvider for AnyUser {
 struct Members {
     rows: Mutex<HashMap<(String, String), Vec<String>>>,
     gate: Option<(Notify, Notify)>,
-    lookups: AtomicU64,
+    lookups: AtomicUsize,
 }
 
 impl Members {
@@ -78,12 +78,29 @@ fn members() -> Members {
 }
 
 async fn service_with(members: Arc<Members>, config: SessionConfig) -> Arc<SessionService> {
-    let service = SessionService::new(config)
+    recorded(members, config).await.0
+}
+
+/// A service, and the store it records sessions in.
+async fn recorded(
+    members: Arc<Members>,
+    config: SessionConfig,
+) -> (Arc<SessionService>, Arc<InMemorySessionStore>) {
+    let store = Arc::new(InMemorySessionStore::new());
+    let mut service = SessionService::new(config)
         .unwrap()
         .with_permissions(Arc::new(StaticPermissions::new(vec!["platform".into()])))
         .with_tenant_permissions(members);
+    if service.store.is_some() {
+        service = service.with_session_store(store.clone());
+    }
     service.register_provider(Box::new(AnyUser)).await;
-    Arc::new(service)
+    (Arc::new(service), store)
+}
+
+async fn user_of(service: &SessionService, token: &str) -> AuthenticatedUser {
+    let claims = service.verify_session(token).await.unwrap();
+    claims.try_into().unwrap()
 }
 
 fn config() -> SessionConfig {
@@ -101,7 +118,7 @@ fn permissions(names: &[&str]) -> HashSet<String> {
 
 #[tokio::test]
 async fn switching_gives_the_permissions_of_the_tenant_and_nothing_else() {
-    let service = service_with(Arc::new(members()), config()).await;
+    let (service, store) = recorded(Arc::new(members()), config()).await;
     let provider = JwtAuthProvider::new(service.clone());
 
     let token = sign_in(&service, "alice").await;
@@ -123,7 +140,7 @@ async fn switching_gives_the_permissions_of_the_tenant_and_nothing_else() {
             service.verify_session(&token).await,
             Err(SessionError::SessionNotFound)
         ));
-        assert_eq!(service.active_session_count().await, 1);
+        assert_eq!(store.len(), 1);
         assert_eq!(service.verify_session(&next).await.unwrap().exp, expires);
         token = next;
     }
@@ -147,8 +164,26 @@ async fn only_members_can_switch_and_a_refusal_keeps_the_session() {
 
     // A member without permissions is still a member.
     let token = service.switch_tenant(&token, "acme").await.unwrap();
-    let claims = service.verify_session(&token).await.unwrap();
-    assert!(claims.permissions.is_empty());
+    let user = user_of(&service, &token).await;
+    assert!(user.tenant.is_some() && user.permissions.is_empty());
+}
+
+/// An instance of the previous release, or a service that verifies tokens by itself, does not know
+/// the tenant claim. It must not read "administrator of acme" as "administrator".
+#[tokio::test]
+async fn a_verifier_that_does_not_know_tenants_sees_no_permissions() {
+    let service = service_with(Arc::new(members()), config()).await;
+    let token = sign_in(&service, "alice").await;
+    let token = service.switch_tenant(&token, "acme").await.unwrap();
+
+    #[derive(serde::Deserialize)]
+    struct OlderClaims {
+        sub: String,
+        permissions: HashSet<String>,
+    }
+    let claims: OlderClaims = decode_jwt(&token, SECRET, crate::JwtAlgorithm::HS256).unwrap();
+    assert_eq!(claims.sub, "any:alice");
+    assert_eq!(claims.permissions, permissions(&[]));
 }
 
 #[tokio::test]
@@ -164,12 +199,12 @@ async fn without_a_membership_source_every_tenant_is_refused() {
 
 #[tokio::test]
 async fn an_ended_session_cannot_be_switched() {
-    let service = service_with(Arc::new(members()), config()).await;
+    let (service, store) = recorded(Arc::new(members()), config()).await;
     let token = sign_in(&service, "alice").await;
-    let jti = service.verify_session(&token).await.unwrap().jti;
-    service.end_session(&jti).await;
+    let user = user_of(&service, &token).await;
+    service.end_session(&user).await.unwrap();
     assert!(service.switch_tenant(&token, "acme").await.is_err());
-    assert_eq!(service.active_session_count().await, 0);
+    assert!(store.is_empty());
 }
 
 #[tokio::test]
@@ -187,12 +222,18 @@ async fn ending_the_sessions_of_a_member_touches_no_other_session() {
     }
     tokens.push(sign_in(&service, "alice").await);
 
-    assert_eq!(service.end_tenant_sessions("any:alice", "acme").await, 2);
-    let mut alive = Vec::new();
-    for token in &tokens {
-        alive.push(service.verify_session(token).await.is_ok());
-    }
-    assert_eq!(alive, [false, false, true, true, true]);
+    let alive = async || {
+        let mut alive = Vec::new();
+        for token in &tokens {
+            alive.push(service.verify_session(token).await.is_ok());
+        }
+        alive
+    };
+    let ended = service.end_tenant_sessions("any:alice", "acme").await;
+    assert_eq!(ended.unwrap(), 2);
+    assert_eq!(alive().await, [false, false, true, true, true]);
+    assert_eq!(service.end_user_sessions("any:alice").await.unwrap(), 2);
+    assert_eq!(alive().await, [false, false, false, true, false]);
 }
 
 fn gated() -> Arc<Members> {
@@ -206,7 +247,7 @@ fn gated() -> Arc<Members> {
 #[tokio::test]
 async fn a_member_removed_during_the_switch_does_not_get_a_session() {
     let members = gated();
-    let service = service_with(members.clone(), config()).await;
+    let (service, store) = recorded(members.clone(), config()).await;
     let token = sign_in(&service, "alice").await;
 
     let switch = tokio::spawn({
@@ -216,21 +257,28 @@ async fn a_member_removed_during_the_switch_does_not_get_a_session() {
     let (entered, release) = members.gate.as_ref().unwrap();
     entered.notified().await;
     members.remove("any:alice", "acme");
-    assert_eq!(service.end_tenant_sessions("any:alice", "acme").await, 0);
+    let ended = service.end_tenant_sessions("any:alice", "acme").await;
+    assert_eq!(
+        ended.unwrap(),
+        1,
+        "the new session is recorded before the lookup"
+    );
     release.notify_one();
 
+    let token = switch.await.unwrap().unwrap();
     assert!(matches!(
-        switch.await.unwrap(),
-        Err(SessionError::NotATenantMember)
+        service.verify_session(&token).await,
+        Err(SessionError::SessionNotFound)
     ));
+    assert!(store.is_empty());
 }
 
 #[tokio::test]
 async fn a_session_ended_during_the_switch_does_not_live_on() {
     let members = gated();
-    let service = service_with(members.clone(), config()).await;
+    let (service, store) = recorded(members.clone(), config()).await;
     let token = sign_in(&service, "alice").await;
-    let jti = service.verify_session(&token).await.unwrap().jti;
+    let user = user_of(&service, &token).await;
 
     let switch = tokio::spawn({
         let service = service.clone();
@@ -238,14 +286,52 @@ async fn a_session_ended_during_the_switch_does_not_live_on() {
     });
     let (entered, release) = members.gate.as_ref().unwrap();
     entered.notified().await;
-    service.end_session(&jti).await;
+    service.end_session(&user).await.unwrap();
     release.notify_one();
 
     assert!(matches!(
         switch.await.unwrap(),
         Err(SessionError::SessionNotFound)
     ));
-    assert_eq!(service.active_session_count().await, 0);
+    assert!(store.is_empty());
+}
+
+/// Two clicks on "open acme". One of them wins, and neither signs the user out, also when the
+/// user may have a single session.
+#[tokio::test]
+async fn of_two_switches_of_one_session_exactly_one_succeeds() {
+    for limit in [1, 32] {
+        let members = gated();
+        let config = config().with_max_sessions_per_user(limit);
+        let (service, store) = recorded(members.clone(), config).await;
+        let token = sign_in(&service, "alice").await;
+        let switch = |tenant: &'static str| {
+            let (service, token) = (service.clone(), token.clone());
+            tokio::spawn(async move { service.switch_tenant(&token, tenant).await })
+        };
+
+        let first = switch("acme");
+        let (entered, release) = members.gate.as_ref().unwrap();
+        entered.notified().await;
+        let second = switch("globex").await.unwrap().unwrap();
+        release.notify_one();
+
+        assert!(matches!(
+            first.await.unwrap(),
+            Err(SessionError::SessionNotFound)
+        ));
+        assert!(service.verify_session(&second).await.is_ok());
+        assert_eq!(store.len(), 1, "with a limit of {limit}");
+    }
+}
+
+#[tokio::test]
+async fn a_refused_switch_leaves_nothing_behind() {
+    let (service, store) = recorded(Arc::new(members()), config()).await;
+    let token = sign_in(&service, "bob").await;
+    assert!(service.switch_tenant(&token, "globex").await.is_err());
+    assert_eq!(store.len(), 1);
+    assert!(service.verify_session(&token).await.is_ok());
 }
 
 #[tokio::test]
@@ -255,8 +341,8 @@ async fn switching_works_without_a_session_registry() {
     let service = service_with(Arc::new(members()), config).await;
     let token = sign_in(&service, "alice").await;
     let token = service.switch_tenant(&token, "acme").await.unwrap();
-    let claims = service.verify_session(&token).await.unwrap();
-    assert_eq!(claims.tenant.as_deref(), Some("acme"));
+    let user = user_of(&service, &token).await;
+    assert_eq!(user.tenant.unwrap().as_str(), "acme");
 }
 
 #[tokio::test]
@@ -277,11 +363,18 @@ async fn both_auth_providers_read_the_tenant_and_refuse_an_empty_one() {
         Box::new(JwksAuthProvider::new(validator)),
     ];
     for provider in &providers {
-        claims.tenant = Some("acme".to_string());
+        let mut tenant = TenantClaim {
+            id: "acme".to_string(),
+            permissions: permissions(&["admin"]),
+        };
+        claims.tenant = Some(tenant.clone());
         let user = provider.authenticate(service.sign(&claims).unwrap());
-        assert_eq!(user.await.unwrap().tenant.unwrap().as_str(), "acme");
+        let user = user.await.unwrap();
+        assert_eq!(user.tenant.unwrap().as_str(), "acme");
+        assert_eq!(user.permissions, permissions(&["admin"]));
 
-        claims.tenant = Some(String::new());
+        tenant.id.clear();
+        claims.tenant = Some(tenant);
         let refused = provider.authenticate(service.sign(&claims).unwrap()).await;
         assert!(matches!(refused, Err(AuthError::InvalidToken)));
     }

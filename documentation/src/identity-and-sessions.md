@@ -74,14 +74,29 @@ and rejects secrets that look like placeholders.
 Tokens expire after 24 hours unless you set `jwt_ttl`.
 
 By default `enforce_active_sessions` is on:
-the service records each session's `jti` in memory,
-and `verify_session` rejects a token whose `jti` is not there.
-That is what makes `end_session(jti)` revoke a token at once.
-It also means sessions belong to one process.
-A restart logs every user out,
-and a second instance rejects tokens the first one issued.
-Turn the setting off to accept any valid, unexpired token on any instance,
-at the cost of revocation: a token then stays valid until it expires.
+the service records each session, and refuses a token whose session is not recorded.
+That is what makes signing out work before the token expires:
+
+| Call | Ends |
+| --- | --- |
+| `end_session(user)` | the session of this request, for a sign-out |
+| `end_user_sessions(user_id)` | everything the user has, for instance after a password change |
+| `end_tenant_sessions(user_id, tenant)` | the user's sessions in one tenant |
+
+The records are kept in a `SessionStore`.
+The default one is in memory, so it belongs to one process:
+a restart signs everybody out, and a second instance refuses the tokens of the first.
+Give several instances a store they share, over Redis or your database:
+
+```rust,ignore
+let sessions = SessionService::new(config)?.with_session_store(Arc::new(PostgresSessions::new(pool)));
+```
+
+Every authenticated request asks the store once.
+When the store fails, requests are answered with 503 and nobody is signed out.
+
+Turn `enforce_active_sessions` off to do without a store.
+Any instance then accepts a valid token until it expires, and no session can end before that.
 
 ## Tenants
 
@@ -92,7 +107,8 @@ with the permissions the user has there.
 
 ## Several services
 
-The session registry and the HMAC secret both assume that one service issues and verifies.
+With HMAC, whoever verifies a token can also issue one.
+That is fine for the instances of one service.
 When other services verify the tokens too, sign with an asymmetric key:
 the issuer keeps the private key and publishes the public ones as a JWKS document,
 and each other service verifies with a `SessionValidator`.

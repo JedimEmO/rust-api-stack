@@ -109,7 +109,10 @@ async fn sessions_are_signed_and_verified_with_eddsa_and_es256() {
         assert_eq!(claims.aud.as_deref(), Some(AUDIENCE));
 
         // Revocation works as it does for HMAC sessions.
-        service.end_session(&claims.jti).await;
+        service
+            .end_session(&claims.clone().try_into().unwrap())
+            .await
+            .unwrap();
         assert!(matches!(
             service.verify_session(&token).await,
             Err(SessionError::SessionNotFound)

@@ -1,8 +1,7 @@
 //! Authentication, authorization and HTTP credential handling for Rust API Stack services.
 //!
 //! This crate is the contract between the generated services and your authentication
-//! logic. The REST, JSON-RPC, bidirectional JSON-RPC and file service macros generate code
-//! against it; `ras-identity-session` implements [`AuthProvider`] for JWT sessions.
+//! logic. The service macros generate code against it; `ras-identity-session` implements [`AuthProvider`] for JWT sessions.
 //! Implement [`AuthProvider`] yourself when tokens come from somewhere else.
 //!
 //! The main items:
@@ -139,6 +138,11 @@ pub struct AuthenticatedUser {
     )]
     pub tenant: Option<TenantId>,
 
+    /// The session the credential belongs to, when the provider keeps sessions. It is what a
+    /// sign-out ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+
     /// Optional additional metadata about the user.
     pub metadata: Option<serde_json::Value>,
 }
@@ -150,6 +154,7 @@ impl AuthenticatedUser {
             user_id: user_id.into(),
             permissions: HashSet::new(),
             tenant: None,
+            session_id: None,
             metadata: None,
         }
     }
@@ -166,6 +171,12 @@ impl AuthenticatedUser {
     /// Limits the session to a tenant. Takes a [`TenantId`], or an `Option` of one.
     pub fn with_tenant(mut self, tenant: impl Into<Option<TenantId>>) -> Self {
         self.tenant = tenant.into();
+        self
+    }
+
+    /// Names the session the credential belongs to.
+    pub fn with_session_id(mut self, session_id: impl Into<String>) -> Self {
+        self.session_id = Some(session_id.into());
         self
     }
 

@@ -13,7 +13,7 @@ keywords = ["jwt", "session", "auth", "identity"]
 
 [package.metadata.docs.rs]
 no-default-features = true
-features = ["rust-crypto", "axum", "reqwest-no-provider"]
+features = ["rust-crypto", "axum", "reqwest-no-provider", "testing"]
 
 [features]
 default = ["rust-crypto"]
@@ -27,6 +27,8 @@ axum = ["ras-jwt-core/axum"]
 reqwest = ["reqwest-no-provider", "ras-jwt-core/reqwest"]
 # `ReqwestHttpClient` without a crypto provider compiled in.
 reqwest-no-provider = ["ras-jwt-core/reqwest-no-provider"]
+# `session_store_contract`, a test for your own `SessionStore`.
+testing = []
 
 [dependencies]
 ras-identity-core = { path = "../../core/ras-identity-core", version = "0.1.2" }

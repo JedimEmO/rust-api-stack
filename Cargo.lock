@@ -3487,7 +3487,7 @@ dependencies = [
 
 [[package]]
 name = "ras-identity-local"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "argon2",
  "async-trait",
@@ -3500,7 +3500,7 @@ dependencies = [
 
 [[package]]
 name = "ras-identity-oauth2"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -3723,7 +3723,7 @@ dependencies = [
 
 [[package]]
 name = "ras-jwt-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "axum",

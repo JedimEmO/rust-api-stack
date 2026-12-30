@@ -48,7 +48,7 @@ rest_service!({
 
 Every operation with a caller then needs a session with a tenant.
 A session without one is refused, with a 403 or `-32002`,
-before the server reads a body, asks about a resource or runs a handler.
+before the server decodes the request, asks about a resource or runs a handler.
 
 `tenant: none` exempts an operation, such as the list of tenants to choose from.
 An `OPTIONAL_AUTH` operation must say it, because an anonymous caller has no tenant.
@@ -170,8 +170,9 @@ Whoever holds a user's token can call it as well, and enter every tenant that us
 Ask for the password again there, or refuse a session that already has a tenant, when that is too far.
 
 With another token issuer, set the field in your own `AuthProvider`:
-`AuthenticatedUser::new(user_id).with_tenant(TenantId::new(claim)?)`.
+`AuthenticatedUser::new(user_id).with_tenant(tenant)`, with a `TenantId::new(claim)` as the tenant.
 `TenantId::new` refuses an empty string, which would match every row whose tenant was never filled in.
+Answer that with `AuthError::InvalidToken`.
 
 ## Permissions stay in their tenant
 
@@ -208,14 +209,16 @@ After removing a member or taking a permission away, end their sessions in that 
 
 ```rust,ignore
 members.remove(tenant, user_id).await?;
-sessions.end_tenant_sessions(user_id, tenant.as_str()).await;
+sessions.end_tenant_sessions(user_id, tenant.as_str()).await?;
 ```
 
 Change the membership first.
 A switch that is under way at that moment looks the membership up again, so it cannot slip through.
 
-This reaches the sessions that one `SessionService` keeps in memory.
-A service that verifies tokens [through a JWKS](asymmetric-sessions.md) accepts the token until it expires.
+Handle the error of the second line, because the sessions go on when it fails.
+
+This reaches every service that shares the [session store](identity-and-sessions.md#sessions-and-revocation).
+A service that verifies tokens [through a JWKS](asymmetric-sessions.md) without that store accepts the token until it expires.
 Give those tokens a short `jwt_ttl`, or join the membership into the query as above.
 
 ## WebSockets

@@ -99,7 +99,12 @@ fn the_requests_cover_every_operation_that_needs_a_tenant() {
         .tenant_exempt_operations()
         .map(|(_, operation)| &*operation.operation_name)
         .collect();
-    assert_eq!(exempt, ["get_tenants", "post_tenants_by_name_session"]);
+    let expected = [
+        "delete_sessions_current",
+        "get_tenants",
+        "post_tenants_by_name_session",
+    ];
+    assert_eq!(exempt, expected);
 }
 
 #[tokio::test]
@@ -186,4 +191,19 @@ async fn a_removed_member_is_out_at_once() {
     assert_eq!(response.status_code(), 401);
     let bob = sign_in(&server, "bob").await;
     assert_eq!(switch(&server, &bob, "acme").await.status_code(), 404);
+}
+
+#[tokio::test]
+async fn signing_out_ends_this_session_and_no_other() {
+    let server = server().await;
+    let [here, elsewhere] = [
+        sign_in_to(&server, "alice", "acme").await,
+        sign_in_to(&server, "alice", "acme").await,
+    ];
+    let sign_out = ("DELETE", "/api/sessions/current", None);
+    send(&server, &here, sign_out).await.assert_status_ok();
+
+    let projects = async |token: &str| send(&server, token, REQUESTS[0]).await.status_code();
+    assert_eq!(projects(&here).await, 401);
+    assert_eq!(projects(&elsewhere).await, 200);
 }
