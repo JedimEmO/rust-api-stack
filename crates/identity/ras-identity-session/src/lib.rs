@@ -125,6 +125,15 @@ impl SessionError {
     pub fn unavailable(cause: impl std::fmt::Display) -> Self {
         Self::Unavailable(cause.to_string())
     }
+
+    /// Whether the question could not be answered, as when a database or an identity provider is
+    /// down. A sign-in endpoint answers 503 then, and 401 to every other error.
+    pub fn is_outage(&self) -> bool {
+        matches!(
+            self,
+            Self::Unavailable(_) | Self::IdentityError(IdentityError::ProviderError(_))
+        )
+    }
 }
 
 impl From<SessionError> for AuthError {

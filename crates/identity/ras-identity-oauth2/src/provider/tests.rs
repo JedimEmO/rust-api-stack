@@ -423,3 +423,15 @@ fn user_info_mapping_omits_empty_metadata() {
     assert!(identity.display_name.is_none());
     assert!(identity.metadata.is_none());
 }
+
+#[tokio::test]
+async fn a_forged_callback_is_a_refused_login_and_not_an_outage() {
+    let callback = serde_json::json!({
+        "type": "Callback",
+        "provider_id": "google",
+        "code": "code",
+        "state": "made-up",
+    });
+    let refused = create_test_provider().verify(callback).await;
+    assert!(matches!(refused, Err(IdentityError::InvalidCredentials)));
+}

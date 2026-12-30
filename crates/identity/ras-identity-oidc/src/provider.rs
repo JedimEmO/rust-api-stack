@@ -760,12 +760,10 @@ impl IdentityProvider for OidcProvider {
             serde_json::from_value(auth_payload).map_err(|_| IdentityError::InvalidPayload)?;
         let metadata_claims = self
             .registered(&payload.provider_id)
-            .map(|registered| registered.config.metadata_claims.clone())
-            .map_err(|error| IdentityError::ProviderError(error.to_string()))?;
+            .map(|registered| registered.config.metadata_claims.clone())?;
         let login = self
             .complete_login(&payload.provider_id, payload.callback)
-            .await
-            .map_err(|error| IdentityError::ProviderError(error.to_string()))?;
+            .await?;
         Ok(login.to_verified_identity(&metadata_claims))
     }
 }

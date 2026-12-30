@@ -205,8 +205,8 @@ impl TrackerServiceTrait for Tracker {
 
 /// An outage is answered with 503. A client that got 401 would throw a good session away.
 fn session_error(error: SessionError, refused: &'static str) -> RestError {
-    match error {
-        SessionError::Unavailable(_) => RestError::with_internal(503, "Try again later", error),
-        _ => RestError::with_internal(401, refused, error),
+    if error.is_outage() {
+        return RestError::with_internal(503, "Try again later", error);
     }
+    RestError::with_internal(401, refused, error)
 }

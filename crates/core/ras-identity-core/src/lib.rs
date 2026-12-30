@@ -25,6 +25,8 @@ pub enum IdentityError {
     #[error("Provider not found: {0}")]
     ProviderNotFound(String),
 
+    /// The provider could not tell whether the login is good, for instance because its database is
+    /// down. A login that is refused is [`InvalidCredentials`](Self::InvalidCredentials).
     #[error("Provider error: {0}")]
     ProviderError(String),
 

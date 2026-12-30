@@ -71,8 +71,11 @@ impl AuthHandlers {
             .session_service
             .begin_session(provider_id, auth_payload)
             .await
-            .map_err(|e| {
-                warn!(provider = %provider_id, "Login failed: {}", e);
+            .map_err(|error| {
+                warn!(provider = %provider_id, %error, "Login failed");
+                if error.is_outage() {
+                    return RestError::new(503, "Try again later");
+                }
                 RestError::unauthorized("Invalid credentials")
             })?;
 

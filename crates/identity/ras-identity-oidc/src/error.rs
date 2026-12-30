@@ -1,3 +1,4 @@
+use ras_identity_core::IdentityError;
 use ras_jwt_core::JwtError;
 use thiserror::Error;
 
@@ -59,6 +60,23 @@ pub enum OidcError {
     /// The state store failed.
     #[error("login state store failed: {0}")]
     StateStore(String),
+}
+
+impl From<OidcError> for IdentityError {
+    /// A callback that is stale, forged or denied is a refused login. Everything else means that
+    /// the login could not be checked.
+    fn from(error: OidcError) -> Self {
+        match error {
+            OidcError::StateNotFound
+            | OidcError::InvalidState
+            | OidcError::ProviderDenied { .. }
+            | OidcError::InvalidCallback => {
+                tracing::info!(%error, "login refused");
+                Self::InvalidCredentials
+            }
+            _ => Self::ProviderError(error.to_string()),
+        }
+    }
 }
 
 /// Why an `id_token` was refused.
