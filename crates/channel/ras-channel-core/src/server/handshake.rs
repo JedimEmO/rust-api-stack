@@ -25,6 +25,9 @@ use ras_auth_core::{
 use serde::de::DeserializeOwned;
 use std::{future::Future, sync::Arc};
 
+/// Bytes to read from a connection at once.
+const READ_BUFFER: usize = 4 * 1024;
+
 /// Who may open a channel, or send a message in it.
 #[derive(Debug, Clone)]
 pub enum Requirement {
@@ -382,6 +385,8 @@ impl Handshake {
         );
         upgrade
             .protocols([SUBPROTOCOL])
+            // Allocated for every connection, also an idle one. It grows for a longer message.
+            .read_buffer_size(READ_BUFFER)
             // Refused by the header of the frame, before the server buffers the rest.
             .max_message_size(self.config.max_message_size)
             .max_frame_size(self.config.max_message_size)
