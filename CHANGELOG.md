@@ -89,6 +89,14 @@ Each crate has its own version;
 - **Breaking:** `ras-permission-manifest` 0.2.0: `OperationPermissions` has new fields `access` and `tenant`, and `SCHEMA_VERSION` is 3.
   A version 2 manifest still deserializes, with both as `Undeclared`.
   The `permissions` feature of the macros needs this version, so bump both together.
+- **Breaking:** `ras-permission-manifest` 0.2.0: `TransportKind`, `OperationKind` and `WireTarget` have new variants for channels,
+  so a `match` on one of them needs another arm.
+- **Breaking:** `ras-rest-macro` 0.5.0: a path and query parameter, or two of either, with the same name is a compile error.
+- **Breaking:** `ras-jsonrpc-macro` 0.5.0: two methods or versions with the same wire name are a compile error.
+  Only the first one could be called.
+- **Breaking:** `ras-jsonrpc-macro` 0.5.0: with `docs_require_auth: true`, `<service>_explorer_routes` is private.
+  Its routes ask for no caller; those that `build()` adds do.
+- `ras-jsonrpc-macro` 0.5.0 reads no credential for an `UNAUTHORIZED` method, so a slow auth provider does not delay it.
 - **Breaking:** `ras-file-core` 0.3.0: `FileError` has a new variant `Unavailable`, answered with 503.
 - `ras-rest-macro` 0.5.0, `ras-file-macro` 0.4.0, `ras-jsonrpc-macro` 0.5.0:
   an auth provider that fails with `AuthError::Internal` is answered with 503 instead of 401,
@@ -106,7 +114,7 @@ Each crate has its own version;
 - `ras-jsonrpc-bidirectional-server` 0.6.0 admits 32 connections per user and 5,000 of all anonymous callers together, and answers more with 429.
   Set other limits with `caller_limits`.
 - `bidirectional-chat`: a room is a channel, and rooms, profiles and moderation are REST endpoints. Clients of the previous version cannot connect.
-- `ras-jsonrpc-bidirectional-server` 0.6.0 closes a connection whose token belongs to another tenant on re-validation.
+- `ras-jsonrpc-bidirectional-server` 0.6.0 closes a connection whose token belongs to another user or tenant on re-validation.
 
 ### Fixed
 
@@ -121,12 +129,25 @@ Each crate has its own version;
   It is a 503 now.
 - `ras-identity-oidc` 0.1.1, `ras-identity-oauth2` 0.4.1: a login that is refused, such as one with a stale `state`,
   is `IdentityError::InvalidCredentials`. It was a `ProviderError`, like an outage of the provider.
+- `ras-identity-local` 0.3.1: a stored password hash that cannot be read gave another error, sooner, than a wrong password.
+  Both are `InvalidCredentials` now, and the bad hash is logged.
+- `ras-jwt-core` 0.1.1: a request that was cancelled during a JWKS fetch took the fetch with it, and the limit on fetches did not count it.
+  A caller of `RemoteJwks::refresh` that waited for another fetch got `Ok` when that one had failed.
 - `ras-identity-session` 0.6.0: a login waited for the slow identity provider of another login.
 - `ras-identity-oauth2` 0.4.1: the `Debug` output of `PkceChallenge` contained the code verifier.
 - An outage of the auth provider is logged at `error`, also where a public endpoint continues with an anonymous caller.
 - `ras-identity-oidc` 0.1.1: a login started with an empty `LoginBinding::Provided` accepted a callback from any browser.
   `start_login` refuses an empty binding.
 - `bidirectional-chat`: anyone could register the name of a configured administrator that had no account yet, and got its permissions.
+- `bidirectional-chat`: a crash while saving could destroy the state, message IDs started again after a restart,
+  only the last configured CORS origin worked, registration accepted an empty password and any name,
+  and the terminal client logged the password.
+  `POST /auth/logout` is new. The options `persist_messages`, `persist_rooms` and `persist_profiles` had no effect and are gone.
+- `oauth2-demo`: a failed sign-in was answered with 200 and the internal error. `sign_out` ends the session.
+- `basic-jsonrpc`: every user could read, change and delete the tasks of all others.
+- `rest-wasm-example`: a very large `page` made every later task request fail.
+- `wasm-ui-demo`: ticking a task while the list changed could overwrite another one.
+- `file-service-wasm`: an upload has at most 10 MiB, because the server holds it in memory.
 - `file-service-wasm`: a signed-in user could not store files, because the user ID was refused as a folder name.
 - `oauth2-demo`: the API page inserted server responses as HTML.
 - `basic-jsonrpc`: the sign-in handler printed the password.
