@@ -278,9 +278,11 @@ async fn a_renewal_moves_the_expiry_unless_the_session_ends_first() {
     let store = Postgres::connect(&database.url()).await.unwrap();
     let mut other = PgConnection::connect(&database.url()).await.unwrap();
     let user = "local:ada";
-    let session = ActiveSession::new("one", user, 0, 1_000);
+    // Far in the future: the store deletes what expired as soon as it is connected.
+    let expiry = |later: i64| i64::from(u32::MAX) + later;
+    let session = ActiveSession::new("one", user, 0, expiry(0));
     store.insert(session, None).await.unwrap();
-    for (expires_at, expected) in [(2_000, 2_000), (1_500, 2_000)] {
+    for (expires_at, expected) in [(expiry(20), expiry(20)), (expiry(10), expiry(20))] {
         assert!(store.extend(user, "one", expires_at).await.unwrap());
         let stored: i64 = sqlx::query_scalar("SELECT expires_at FROM sessions")
             .fetch_one(&mut other)
@@ -297,7 +299,7 @@ async fn a_renewal_moves_the_expiry_unless_the_session_ends_first() {
         .unwrap();
     let extend = tokio::spawn({
         let store = store.clone();
-        async move { store.extend("local:ada", "one", 3_000).await }
+        async move { store.extend("local:ada", "one", expiry(30)).await }
     });
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(!extend.is_finished());
