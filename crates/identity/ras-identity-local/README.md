@@ -3,12 +3,10 @@
 A username and password `IdentityProvider` for Rust API Stack, with Argon2id password hashes.
 Register it with `ras-identity-session` to turn a correct password into a JWT session.
 
-Users live in an in-memory map.
-They are added at runtime with `add_user` and disappear when the process exits;
-the crate has no persistence and no way to load existing hashes.
+The users come from a `LocalUserStore`.
+`LocalUserProvider::new` keeps them in memory: they are added with `add_user` and disappear when the process exits.
 That suits demos, tests and small services that seed their users at startup.
-A service with a user database needs its own `IdentityProvider`,
-which can follow the same verification approach.
+A service with a user database [implements the store](#users-in-a-database).
 
 ## Installation
 
@@ -79,6 +77,31 @@ The session's user ID is `local:alice`, the provider ID and the username togethe
 Key your application's data on that ID rather than on the bare username,
 so a user at another provider with the same name stays a different user.
 
+## Users in a database
+
+`LocalUserStore` has one method, which finds a user by the name they sign in with:
+
+```rust
+use ras_identity_core::{IdentityError, IdentityResult};
+use ras_identity_local::{LocalUser, LocalUserProvider, LocalUserStore};
+
+#[async_trait::async_trait]
+impl LocalUserStore for UserTable {
+    async fn find_user(&self, username: &str) -> IdentityResult<Option<LocalUser>> {
+        self.by_name(username)
+            .await
+            .map_err(|error| IdentityError::ProviderError(error.to_string()))
+    }
+}
+
+let provider = LocalUserProvider::with_store(Arc::new(table));
+```
+
+The provider checks the password, with the protections below.
+Registration and password changes stay in your service, and `provider.hash_password(password)` makes the hash to store.
+The `username` of the returned user becomes the `subject`.
+Return an ID there when people sign in with something they can change, such as an email address.
+
 ## How passwords are checked
 
 Each password is hashed with Argon2id and a random salt from the OS,
@@ -94,12 +117,12 @@ This narrows the timing difference between them; it does not make the code const
 A payload that is not `{"username", "password"}` returns `IdentityError::InvalidPayload`.
 
 Passwords longer than `MAX_PASSWORD_BYTES` (1024 bytes) are refused before hashing.
-`add_user` returns `LocalUserError::PasswordTooLong`,
+`add_user` and `hash_password` return `LocalUserError::PasswordTooLong`,
 and a login returns `InvalidCredentials` without running Argon2,
 so a client cannot make the server hash megabytes of input.
 
 At most five Argon2 hashes run at once per provider,
-counting logins and `add_user` together; further calls wait for a slot.
+counting logins and `hash_password` together; further calls wait for a slot.
 This bounds the CPU and memory that Argon2 can use.
 A hash already on the blocking pool runs to completion even when its caller gives up,
 so it keeps its slot until it finishes.

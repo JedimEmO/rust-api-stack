@@ -199,7 +199,7 @@ async fn default_provider_starts_empty_with_local_provider_id() {
 #[tokio::test]
 async fn malformed_stored_password_hash_returns_provider_error() {
     let provider = LocalUserProvider::new();
-    provider.users.write().await.insert(
+    provider.users.0.write().await.insert(
         "broken".to_string(),
         LocalUser {
             username: "broken".to_string(),
@@ -661,4 +661,91 @@ async fn add_user_hashes_under_the_same_limit_as_logins() {
         HASHING_CONCURRENCY - 1
     );
     wait_for_all_permits(&provider).await;
+}
+
+/// A user table with one row, keyed by email address. The database behind it can be down or slow.
+struct UserTable {
+    row: Option<LocalUser>,
+    down: bool,
+}
+
+#[async_trait]
+impl LocalUserStore for UserTable {
+    async fn find_user(&self, username: &str) -> IdentityResult<Option<LocalUser>> {
+        if username == "slow@example.com" {
+            std::future::pending::<()>().await;
+        }
+        if self.down {
+            return Err(IdentityError::ProviderError("no database".to_string()));
+        }
+        Ok(self
+            .row
+            .clone()
+            .filter(|user| user.email.as_deref() == Some(username)))
+    }
+}
+
+async fn table_with_alice() -> UserTable {
+    let password_hash = LocalUserProvider::new()
+        .hash_password("password123".to_string())
+        .await
+        .unwrap();
+    UserTable {
+        row: Some(LocalUser {
+            username: "user-1".to_string(),
+            password_hash,
+            email: Some("alice@example.com".to_string()),
+            display_name: None,
+            metadata: None,
+        }),
+        down: false,
+    }
+}
+
+fn login(username: &str, password: &str) -> serde_json::Value {
+    serde_json::json!({ "username": username, "password": password })
+}
+
+#[tokio::test]
+async fn users_can_come_from_a_store_that_names_them_by_a_stable_id() {
+    let store: Arc<dyn LocalUserStore> = Arc::new(table_with_alice().await);
+    let provider = LocalUserProvider::with_store(store);
+    let identity = provider.verify(login("alice@example.com", "password123"));
+    assert_eq!(identity.await.unwrap().subject, "user-1");
+    for (username, password) in [
+        ("alice@example.com", "password1234"),
+        ("user-1", "password123"),
+        ("nobody@example.com", "password123"),
+    ] {
+        let refused = provider.verify(login(username, password)).await;
+        assert!(matches!(refused, Err(IdentityError::InvalidCredentials)));
+    }
+}
+
+/// An outage must not tell people that their password is wrong.
+#[tokio::test]
+async fn a_store_that_fails_is_not_answered_like_a_wrong_password() {
+    let mut table = table_with_alice().await;
+    table.down = true;
+    let provider = LocalUserProvider::with_store(Arc::new(table));
+    let failed = provider.verify(login("alice@example.com", "password123"));
+    assert!(matches!(failed.await, Err(IdentityError::ProviderError(_))));
+}
+
+#[tokio::test]
+async fn logins_that_wait_for_the_store_hold_up_no_other_login() {
+    let provider = LocalUserProvider::with_store(Arc::new(table_with_alice().await));
+    let slow: Vec<_> = (0..HASHING_CONCURRENCY * 2)
+        .map(|_| {
+            let provider = provider.clone();
+            tokio::spawn(async move { provider.verify(login("slow@example.com", "x")).await })
+        })
+        .collect();
+    tokio::task::yield_now().await;
+    let quick = provider.verify(login("alice@example.com", "password123"));
+    tokio::time::timeout(std::time::Duration::from_secs(30), quick)
+        .await
+        .expect("a login waited for the slow lookups of others")
+        .unwrap();
+    slow.iter().for_each(tokio::task::JoinHandle::abort);
 }

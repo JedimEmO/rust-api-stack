@@ -2,13 +2,16 @@
 //!
 //! [`LocalUserProvider`] implements `ras_identity_core::IdentityProvider` under the provider
 //! ID `"local"`. Register it with `ras-identity-session` to turn a correct password into a
-//! JWT session. Users are held in memory, added with [`LocalUserProvider::add_user`]; there
-//! is no persistence, so this suits demos, tests and services that seed users at startup.
+//! JWT session.
+//!
+//! The users come from a [`LocalUserStore`]. [`LocalUserProvider::new`] holds them in memory,
+//! which suits demos, tests and services that seed users at startup.
+//! [`LocalUserProvider::with_store`] takes one over your own user table.
 //!
 //! Every failed login returns `IdentityError::InvalidCredentials`, and an unknown user is
 //! checked against a fixed Argon2 hash so it costs about as much as a wrong password.
 //! Passwords over [`MAX_PASSWORD_BYTES`] are refused before hashing, and at most five
-//! Argon2 hashes, from logins and [`LocalUserProvider::add_user`] together, run at once.
+//! Argon2 hashes, from logins and [`LocalUserProvider::hash_password`] together, run at once.
 //! There is no rate limit, lockout or password policy.
 //!
 //! The `timing-tests` Cargo feature enables timing-sensitive tests for this crate's own
@@ -24,7 +27,7 @@ use async_trait::async_trait;
 use rand_core::OsRng;
 use ras_identity_core::{IdentityError, IdentityProvider, IdentityResult, VerifiedIdentity};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
@@ -34,7 +37,7 @@ use tokio::sync::RwLock;
 /// hashing so a client cannot make the server burn Argon2 time on multi-megabyte inputs.
 pub const MAX_PASSWORD_BYTES: usize = 1024;
 
-/// How many Argon2 hashes, from logins and [`LocalUserProvider::add_user`] together,
+/// How many Argon2 hashes, from logins and [`LocalUserProvider::hash_password`] together,
 /// run at once.
 const HASHING_CONCURRENCY: usize = 5;
 
@@ -123,20 +126,54 @@ impl From<argon2::password_hash::Error> for LocalUserError {
     }
 }
 
-#[derive(Clone)]
-pub struct LocalUserProvider {
-    users: Arc<RwLock<HashMap<String, LocalUser>>>,
+/// Where a [`LocalUserProvider`] finds its users.
+///
+/// Implement it over the table your service keeps its users in. Registration and password changes
+/// stay with your service; [`LocalUserProvider::hash_password`] makes the hash to store.
+#[async_trait]
+pub trait LocalUserStore: Send + Sync {
+    /// The user who signs in as `username`, or `None` when there is none or the account may not
+    /// be used. Both are answered like a wrong password.
+    ///
+    /// `username` is what the client sent. The `username` of the answer becomes the subject of the
+    /// user ID, so return something stable there when people sign in with a name they can change,
+    /// such as an email address.
+    async fn find_user(&self, username: &str) -> IdentityResult<Option<LocalUser>>;
+}
+
+/// A [`LocalUserStore`] in process memory. [`LocalUserProvider::add_user`] fills it.
+#[derive(Debug, Default)]
+pub struct InMemoryUserStore(RwLock<HashMap<String, LocalUser>>);
+
+#[async_trait]
+impl LocalUserStore for InMemoryUserStore {
+    async fn find_user(&self, username: &str) -> IdentityResult<Option<LocalUser>> {
+        Ok(self.0.read().await.get(username).cloned())
+    }
+}
+
+/// Checks usernames and passwords against the users of a [`LocalUserStore`].
+pub struct LocalUserProvider<S: ?Sized = InMemoryUserStore> {
     semaphore: Arc<tokio::sync::Semaphore>,
+    users: Arc<S>,
+}
+
+impl<S: ?Sized> Clone for LocalUserProvider<S> {
+    fn clone(&self) -> Self {
+        Self {
+            semaphore: self.semaphore.clone(),
+            users: self.users.clone(),
+        }
+    }
 }
 
 impl LocalUserProvider {
+    /// A provider without users, which it holds in memory.
     pub fn new() -> Self {
-        Self {
-            users: Arc::new(RwLock::new(HashMap::new())),
-            semaphore: Arc::new(tokio::sync::Semaphore::new(HASHING_CONCURRENCY)),
-        }
+        Self::with_store(Arc::default())
     }
 
+    /// Adds a user to the memory of this provider.
     pub async fn add_user(
         &self,
         username: String,
@@ -144,17 +181,50 @@ impl LocalUserProvider {
         email: Option<String>,
         display_name: Option<String>,
     ) -> Result<(), LocalUserError> {
+        if self.users.0.read().await.contains_key(&username) {
+            return Err(LocalUserError::UserAlreadyExists { username });
+        }
+
+        let user = LocalUser {
+            username: username.clone(),
+            password_hash: self.hash_password(password).await?,
+            email,
+            display_name,
+            metadata: None,
+        };
+
+        match self.users.0.write().await.entry(username) {
+            Entry::Occupied(taken) => Err(LocalUserError::UserAlreadyExists {
+                username: taken.key().clone(),
+            }),
+            Entry::Vacant(free) => {
+                free.insert(user);
+                Ok(())
+            }
+        }
+    }
+
+    /// Removes a user from the memory of this provider.
+    pub async fn remove_user(&self, username: &str) -> Option<LocalUser> {
+        self.users.0.write().await.remove(username)
+    }
+}
+
+impl<S: LocalUserStore + ?Sized> LocalUserProvider<S> {
+    /// A provider for the users of `store`.
+    pub fn with_store(store: Arc<S>) -> Self {
+        Self {
+            semaphore: Arc::new(tokio::sync::Semaphore::new(HASHING_CONCURRENCY)),
+            users: store,
+        }
+    }
+
+    /// Hashes a password, for [`LocalUser::password_hash`].
+    pub async fn hash_password(&self, password: String) -> Result<String, LocalUserError> {
         if password.len() > MAX_PASSWORD_BYTES {
             return Err(LocalUserError::PasswordTooLong {
                 max_bytes: MAX_PASSWORD_BYTES,
             });
-        }
-
-        {
-            let users = self.users.read().await;
-            if users.contains_key(&username) {
-                return Err(LocalUserError::UserAlreadyExists { username });
-            }
         }
 
         let permit = self
@@ -167,7 +237,7 @@ impl LocalUserProvider {
         // Argon2 is CPU-bound; keep it off the async executor (I4). The permit moves
         // into the closure: a blocking task outlives a cancelled caller, and it must
         // count against the limit until the hash is done.
-        let password_hash = tokio::task::spawn_blocking(move || {
+        let hash = tokio::task::spawn_blocking(move || {
             let _permit = permit;
             let salt = SaltString::generate(&mut OsRng);
             Argon2::default()
@@ -176,36 +246,10 @@ impl LocalUserProvider {
         })
         .await
         .map_err(|_| LocalUserError::HashTaskFailed)??;
-
-        let user = LocalUser {
-            username: username.clone(),
-            password_hash,
-            email,
-            display_name,
-            metadata: None,
-        };
-
-        let mut users = self.users.write().await;
-        if users.contains_key(&username) {
-            return Err(LocalUserError::UserAlreadyExists { username });
-        }
-
-        users.insert(username, user);
-
-        Ok(())
-    }
-
-    pub async fn remove_user(&self, username: &str) -> Option<LocalUser> {
-        let mut users = self.users.write().await;
-        users.remove(username)
+        Ok(hash)
     }
 
     async fn verify_user(&self, username: &str, password: &str) -> IdentityResult<LocalUser> {
-        let permit =
-            self.semaphore.clone().acquire_owned().await.map_err(|_| {
-                IdentityError::ProviderError("local auth limiter closed".to_string())
-            })?;
-
         // Reject oversized passwords before spending Argon2 time on them (I4). Same error
         // as a wrong password so nothing is leaked about the account.
         if password.len() > MAX_PASSWORD_BYTES {
@@ -215,14 +259,17 @@ impl LocalUserProvider {
         // Verify missing users against a fixed sentinel hash to keep timing consistent.
         const SENTINEL_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$9QsJRKgzJkKaOUvlp7gl2Q$qmE3qIFBNJ6nZYbLYXEI2uo0zZc7T0Q8LU1ZsqsZ3QE";
 
-        // Clone the stored hash out of the lock so verification never holds it (I4).
-        let (user, password_hash) = {
-            let users = self.users.read().await;
-            match users.get(username) {
-                Some(user) => (Some(user.clone()), user.password_hash.clone()),
-                None => (None, SENTINEL_HASH.to_string()),
-            }
+        // Looked up before waiting for a permit, so that a slow store holds up no other login.
+        let user = self.users.find_user(username).await?;
+        let password_hash = match &user {
+            Some(user) => user.password_hash.clone(),
+            None => SENTINEL_HASH.to_string(),
         };
+
+        let permit =
+            self.semaphore.clone().acquire_owned().await.map_err(|_| {
+                IdentityError::ProviderError("local auth limiter closed".to_string())
+            })?;
 
         // Argon2 is CPU-bound; run it on the blocking pool (I4). The permit moves into
         // the closure so a cancelled login still counts until its hash finishes.
@@ -259,7 +306,7 @@ impl Default for LocalUserProvider {
 }
 
 #[async_trait]
-impl IdentityProvider for LocalUserProvider {
+impl<S: LocalUserStore + ?Sized> IdentityProvider for LocalUserProvider<S> {
     fn provider_id(&self) -> &str {
         "local"
     }
