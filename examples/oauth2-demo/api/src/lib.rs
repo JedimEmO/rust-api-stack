@@ -346,6 +346,7 @@ mod tests {
                 ),
                 ("get_user_info".to_string(), vec![]),
                 ("list_documents".to_string(), vec!["user:read".to_string()]),
+                ("sign_out".to_string(), Vec::new()),
             ])
         );
 

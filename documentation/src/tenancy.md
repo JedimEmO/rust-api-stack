@@ -167,6 +167,8 @@ let token = sessions.switch_tenant(&token, "acme").await?;
 The new session carries the permissions the user has in `acme` and none of the old ones.
 It replaces the old session and expires when that one would have,
 so switching back and forth does not prolong a sign-in.
+A service that verifies tokens through the JWKS alone does not see the session store,
+and accepts the old token until it expires.
 A user who works in two tenants at the same time signs in twice.
 
 The endpoint that calls `switch_tenant` decides how far a stolen token reaches.

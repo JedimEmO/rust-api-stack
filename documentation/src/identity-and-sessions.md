@@ -18,7 +18,7 @@ how a user proves who they are, and how that proof becomes a token.
 - `ras-identity-oidc` signs in through an OpenID Connect provider:
   discovery, PKCE, and an `id_token` whose signature is verified against the provider's JWKS.
   [Signing in with OpenID Connect](openid-connect.md) walks through it.
-- `ras-identity-session` issues and verifies JWTs, signed with HMAC or with an Ed25519 or ECDSA key,
+- `ras-identity-session` issues and verifies JWTs, signed with HMAC or with an asymmetric key such as Ed25519 or ECDSA,
   and its `JwtAuthProvider` implements `AuthProvider` on top of them.
 - `ras-jwt-core` holds the asymmetric part: signing keys, the JWKS document, and validation against it.
 

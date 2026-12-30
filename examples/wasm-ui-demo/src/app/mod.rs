@@ -205,19 +205,19 @@ impl App {
                     .find(|t| t.id == task_id)
                     .map(task_completion_update);
 
-                if let Some(request) = request {
-                    if let Ok(updated_task) = client.update_task(request).await {
-                        // The list can have changed while the request was under way.
-                        let mut tasks = app.tasks.lock_mut();
-                        let index = tasks.iter().position(|t| t.id == task_id);
-                        if let Some(index) = index {
-                            tasks.set_cloned(index, updated_task);
-                        }
-                        drop(tasks);
-
-                        // Reload stats
-                        Self::load_stats(app.clone());
+                if let Some(request) = request
+                    && let Ok(updated_task) = client.update_task(request).await
+                {
+                    // The list can have changed while the request was under way.
+                    let mut tasks = app.tasks.lock_mut();
+                    let index = tasks.iter().position(|t| t.id == task_id);
+                    if let Some(index) = index {
+                        tasks.set_cloned(index, updated_task);
                     }
+                    drop(tasks);
+
+                    // Reload stats
+                    Self::load_stats(app.clone());
                 }
             }
         }));

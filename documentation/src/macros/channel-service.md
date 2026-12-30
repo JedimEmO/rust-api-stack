@@ -414,7 +414,7 @@ In the other order, an event between the two steps is lost.
 | `Finished` | 1000 | The handler returned, or the client closed. |
 | `Unreadable` | 1002 | A broken frame, or a message over the size limit. |
 | `NothingAccepted` | 1003 | The channel only sends, and the client sent something. |
-| `Failed` | 1011 | The handler failed. |
+| `Failed` | 1011 | The handler failed, or returned `AccessError::Internal`. |
 | `Unavailable` | 1013 | The server could not check the session or the access. Try again later. |
 | `SessionEnded` | 4401 | Sign in again. |
 | `Denied` | 4403 | The caller may not use this channel, or not any more. |

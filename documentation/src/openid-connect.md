@@ -112,6 +112,8 @@ let jwt = session_service
 ```
 
 The session's user ID is `oidc:google:<sub>`.
+The login's `context` and the provider's tokens are not returned this way;
+call `complete_login` yourself when you need them.
 
 ## Choosing the HTTP client
 
