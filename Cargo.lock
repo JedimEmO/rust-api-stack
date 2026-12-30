@@ -2658,6 +2658,7 @@ dependencies = [
  "ras-identity-core",
  "ras-identity-local",
  "ras-identity-session",
+ "ras-permission-manifest",
  "ras-rest-core",
  "ras-rest-macro",
  "ras-transport-core",

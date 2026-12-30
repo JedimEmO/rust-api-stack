@@ -19,7 +19,8 @@ ras-identity-local = { path = "../../crates/identity/ras-identity-local", versio
 ras-identity-session = { path = "../../crates/identity/ras-identity-session", version = "0.6.0" }
 ras-rest-core = { path = "../../crates/rest/ras-rest-core", version = "0.3.0" }
 ras-rest-macro = { path = "../../crates/rest/ras-rest-macro", version = "0.5.0", default-features = false, features = ["server"] }
-# For the generated client, which a build of the whole workspace turns on.
+# For the generated client and manifest, which a build of the whole workspace turns on.
+ras-permission-manifest = { path = "../../crates/specs/ras-permission-manifest", version = "0.2.0" }
 ras-transport-core = { path = "../../crates/core/ras-transport-core", version = "0.2.1" }
 anyhow = { workspace = true }
 async-trait = { workspace = true }
