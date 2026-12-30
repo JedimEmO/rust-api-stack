@@ -51,9 +51,9 @@ fn a_channel_and_each_of_its_messages_has_an_entry() {
     assert_eq!(moved.wire, wire);
     assert!(matches!(moved.auth, AuthRequirementInfo::Permissions { any_of } if any_of.len() == 2));
 
-    // A message that relies on its channel has the check of the channel.
+    // A reviewer has to see that the message relies on its channel.
     let cursor = operation("Live.board.Cursor");
-    assert_eq!(cursor.access, checked("read"));
+    assert_eq!(cursor.access, AccessInfo::Channel);
     assert_eq!(cursor.auth, AuthRequirementInfo::Authenticated);
     assert_eq!(
         operation("Live.board.Clear").access,

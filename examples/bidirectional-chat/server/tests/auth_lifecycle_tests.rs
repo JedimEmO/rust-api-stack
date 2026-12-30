@@ -58,9 +58,6 @@ impl TestChatServer {
                     name: "General".to_string(),
                     description: Some("General chat room".to_string()),
                 }],
-                persist_messages: true,
-                persist_rooms: true,
-                persist_profiles: true,
             },
             admin: AdminConfig {
                 users: vec![AdminUser {

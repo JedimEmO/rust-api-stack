@@ -597,7 +597,7 @@ For a service named `UserService`:
 | Item | When |
 | --- | --- |
 | `UserServiceTrait`, `UserServiceBuilder` | server code |
-| `userservice_explorer_routes(base_path)` | server code with `explorer` and `openrpc`; `build()` already merges it |
+| `userservice_explorer_routes(base_path)` | server code with `explorer` and `openrpc`; `build()` already merges it. Private with `docs_require_auth: true` |
 | `UserServiceClient`, `UserServiceClientBuilder` | client code |
 | `generate_userservice_openrpc`, `try_generate_userservice_openrpc`, `generate_userservice_openrpc_to_file` | `openrpc` on, in every build |
 | `generate_userservice_permission_manifest()`, module `userservice_permissions` | the macro crate's `permissions` feature |

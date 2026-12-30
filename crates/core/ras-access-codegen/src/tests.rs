@@ -181,7 +181,13 @@ fn refuses_access_that_would_not_be_enforced() {
             "task.read(user_id, task_id)",
             "needs a `resources",
         ),
-        // Public, so there is no permission that could be enough.
+        // There is no permission that could be enough.
+        (
+            Some(TASK),
+            CallerKind::Authenticated { permission: false },
+            "permission_only",
+            "requires no permission",
+        ),
         (
             Some(TASK),
             Optional,

@@ -276,18 +276,26 @@ impl<S: LocalUserStore + ?Sized> LocalUserProvider<S> {
         let password = password.to_string();
         let password_valid = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let parsed_hash = PasswordHash::new(&password_hash)
-                .map_err(|e| IdentityError::ProviderError(e.to_string()))?;
-            Ok::<bool, IdentityError>(
-                Argon2::default()
-                    .verify_password(password.as_bytes(), &parsed_hash)
-                    .is_ok(),
-            )
+            let matches = |hash: &str| {
+                let hash = PasswordHash::new(hash)?;
+                Argon2::default().verify_password(password.as_bytes(), &hash)
+            };
+            match matches(&password_hash) {
+                Ok(()) => true,
+                Err(argon2::password_hash::Error::Password) => false,
+                Err(error) => {
+                    // To the client this looks like any other failed login, also in the time it
+                    // takes. An answer of its own would tell that the account exists.
+                    tracing::error!(%error, "a stored password hash cannot be used");
+                    let _ = matches(SENTINEL_HASH);
+                    false
+                }
+            }
         })
         .await
         .map_err(|_| {
             IdentityError::ProviderError("password verification task failed".to_string())
-        })??;
+        })?;
 
         // Only succeed if both user exists AND password is valid.
         if password_valid {
@@ -326,6 +334,17 @@ impl<S: LocalUserStore + ?Sized> IdentityProvider for LocalUserProvider<S> {
             display_name: user.display_name,
             metadata: user.metadata,
         })
+    }
+
+    /// The stored hash. It has a salt, so it changes even when the new password is the old one.
+    async fn credential_version(
+        &self,
+        auth_payload: &serde_json::Value,
+    ) -> IdentityResult<Option<String>> {
+        let payload = LocalAuthPayload::deserialize(auth_payload)
+            .map_err(|_| IdentityError::InvalidPayload)?;
+        let user = self.users.find_user(&payload.username).await?;
+        Ok(user.map(|user| user.password_hash))
     }
 }
 

@@ -197,7 +197,7 @@ async fn default_provider_starts_empty_with_local_provider_id() {
 }
 
 #[tokio::test]
-async fn malformed_stored_password_hash_returns_provider_error() {
+async fn a_stored_hash_that_cannot_be_used_looks_like_a_wrong_password() {
     let provider = LocalUserProvider::new();
     provider.users.0.write().await.insert(
         "broken".to_string(),
@@ -217,11 +217,7 @@ async fn malformed_stored_password_hash_returns_provider_error() {
         }))
         .await;
 
-    assert!(matches!(
-        result,
-        Err(IdentityError::ProviderError(message))
-            if message.contains("password hash") || message.contains("PHC")
-    ));
+    assert!(matches!(result, Err(IdentityError::InvalidCredentials)));
 }
 
 #[tokio::test]
@@ -748,4 +744,30 @@ async fn logins_that_wait_for_the_store_hold_up_no_other_login() {
         .expect("a login waited for the slow lookups of others")
         .unwrap();
     slow.iter().for_each(tokio::task::JoinHandle::abort);
+}
+
+#[tokio::test]
+async fn the_credential_version_changes_with_the_password_and_the_account() {
+    let provider = LocalUserProvider::new();
+    let version = async || {
+        let payload = serde_json::json!({ "username": "alice", "password": "any" });
+        provider.credential_version(&payload).await.unwrap()
+    };
+    assert_eq!(version().await, None);
+    let add = async || {
+        let (name, password) = ("alice".to_string(), "same password".to_string());
+        provider.add_user(name, password, None, None).await.unwrap();
+    };
+    add().await;
+    let first = version().await;
+    assert!(first.is_some());
+    assert_eq!(version().await, first);
+    provider.remove_user("alice").await;
+    assert_eq!(version().await, None);
+    add().await;
+    assert_ne!(version().await, first);
+    assert!(matches!(
+        provider.credential_version(&serde_json::json!({})).await,
+        Err(IdentityError::InvalidPayload)
+    ));
 }

@@ -84,6 +84,7 @@ Accounts listed under `[admin]` in the configuration get the permissions listed 
 1. The client sends the username and password to `POST /auth/login` and receives a JWT.
 2. The client sends the JWT with every REST request and with the request that opens a room.
 3. The server checks the JWT before the room opens, and again every 30 seconds while the user is in it.
+4. `POST /auth/logout` ends the session. The rooms close at the next check.
 
 Sessions are held in server memory, so a restart signs every client out.
 

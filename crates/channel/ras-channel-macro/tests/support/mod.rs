@@ -149,7 +149,7 @@ impl LiveTrait for Service {
     async fn authorize_board(
         &self,
         user: &AuthenticatedUser,
-        _tenant: &TenantId,
+        tenant: &TenantId,
         action: LiveBoardAction,
         key: LiveBoardKey<'_>,
     ) -> AccessResult<Board> {
@@ -157,14 +157,15 @@ impl LiveTrait for Service {
             return Err(AccessError::internal("database down"));
         }
         let boards = self.0.boards.lock().unwrap();
-        let tenant = boards.get(key.board_id).ok_or(AccessError::NotFound)?;
+        let owner = boards.get(key.board_id).ok_or(AccessError::NotFound)?;
         let grant = (user.user_id.clone(), key.board_id.clone(), action);
-        if !self.0.grants.lock().unwrap().contains(&grant) {
+        // Only for a board of the caller's tenant. Any other must look like a missing one.
+        if owner == tenant.as_str() && !self.0.grants.lock().unwrap().contains(&grant) {
             return Err(AccessError::Forbidden);
         }
         Ok(Board {
             id: key.board_id.clone(),
-            tenant: TenantId::new(tenant).unwrap(),
+            tenant: TenantId::new(owner).unwrap(),
         })
     }
 

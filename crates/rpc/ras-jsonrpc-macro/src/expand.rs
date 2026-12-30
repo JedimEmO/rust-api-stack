@@ -26,10 +26,12 @@ pub(crate) fn generate_service_code(
             Some(ExplorerConfig::Enabled) => static_hosting::StaticHostingConfig {
                 serve_explorer: true,
                 explorer_path: "/explorer".to_string(),
+                require_auth: service_def.docs_require_auth,
             },
             Some(ExplorerConfig::WithPath(path)) => static_hosting::StaticHostingConfig {
                 serve_explorer: true,
                 explorer_path: path.clone(),
+                require_auth: service_def.docs_require_auth,
             },
             None => static_hosting::StaticHostingConfig::default(),
         };

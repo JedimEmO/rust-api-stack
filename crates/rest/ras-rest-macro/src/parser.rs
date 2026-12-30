@@ -3,7 +3,7 @@
 use crate::{ast::*, static_hosting};
 use quote::quote;
 use ras_access_codegen::{AccessRules, Declarations, GuardOptions, Inputs, Operation};
-use syn::{Ident, LitStr, Token, Type, parse::Parse};
+use syn::{Ident, LitStr, Token, Type, ext::IdentExt, parse::Parse};
 
 const DOC_COMMENT_EXPECTED: &str = "Expected doc comment in the form `/// ...`";
 
@@ -245,6 +245,20 @@ fn parse_endpoint_path(
     ))
 }
 
+/// Refuses two parameters of one name. The access check would look at the first of them, and the
+/// handler could use the other.
+fn check_parameter_names(path: &[PathParam], query: &[QueryParam]) -> syn::Result<()> {
+    let mut seen = std::collections::HashSet::new();
+    let mut names = (path.iter().map(|param| &param.name)).chain(query.iter().map(|p| &p.name));
+    match names.find(|name| !seen.insert(name.unraw())) {
+        Some(name) => Err(syn::Error::new(
+            name.span(),
+            format!("the parameter `{name}` is given more than once"),
+        )),
+        None => Ok(()),
+    }
+}
+
 fn parse_query_params(input: syn::parse::ParseStream) -> syn::Result<Vec<QueryParam>> {
     let mut query_params = Vec::new();
 
@@ -467,6 +481,7 @@ impl Parse for EndpointDefinition {
             }
         }
 
+        check_parameter_names(&path_params, &query_params)?;
         Ok(EndpointDefinition {
             docs,
             method,
@@ -549,6 +564,7 @@ impl Parse for EndpointVersionDefinition {
             }
         }
 
+        check_parameter_names(&path_params, &query_params)?;
         Ok(Self {
             version,
             path: path
@@ -908,6 +924,18 @@ mod example_diagnostics {
             (
                 "GET UNAUTHORIZED items () -> Item { examples: [ a { response: 1 }, a { response: 2 } ] }",
                 "duplicate example name `a`",
+            ),
+            (
+                "GET UNAUTHORIZED docs/{id: u32} ? id: u32 () -> Item",
+                "`id` is given more than once",
+            ),
+            (
+                "GET UNAUTHORIZED docs/{id: u32}/of/{id: u32}() -> Item",
+                "`id` is given more than once",
+            ),
+            (
+                "GET UNAUTHORIZED v2/items () -> Item { versions: [ v1 { path: v1/items/{id: u32}, query: [id: u32], response: Item, migration: M } ] }",
+                "`id` is given more than once",
             ),
             (
                 "GET UNAUTHORIZED items () -> Item { examples: [ a { error: { message: \"x\" } } ] }",

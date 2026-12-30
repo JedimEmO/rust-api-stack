@@ -132,6 +132,8 @@ jsonrpc_service!({
     feature_gated: true,
     methods: [
         // Public endpoints (require authentication but no specific permissions)
+        /// Ends the session, so that its token is refused from then on.
+        WITH_PERMISSIONS([]) sign_out(()) -> (),
         WITH_PERMISSIONS([]) get_user_info(GetUserInfoRequest) -> GetUserInfoResponse,
         WITH_PERMISSIONS(["user:read"]) list_documents(ListDocumentsRequest) -> ListDocumentsResponse,
 

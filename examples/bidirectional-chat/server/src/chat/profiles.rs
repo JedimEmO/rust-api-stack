@@ -33,30 +33,25 @@ impl ChatServer {
         username: &str,
         request: UpdateProfileRequest,
     ) -> Result<UserProfile> {
-        let mut saved = self.saved.lock().await;
-        let mut profile = saved
-            .user_profiles
-            .get(username)
-            .cloned()
-            .unwrap_or_else(|| default_profile(username));
-        if let Some(display_name) = request.display_name {
-            profile.display_name = Some(display_name);
-        }
-        if let Some(avatar) = request.avatar {
-            profile.avatar = PersistedCatAvatar {
-                breed: persisted_cat_breed(avatar.breed).to_string(),
-                color: persisted_cat_color(avatar.color).to_string(),
-                expression: persisted_cat_expression(avatar.expression).to_string(),
-            };
-        }
-        profile.last_seen = Timestamp::now();
-
-        let mut changed = saved.clone();
-        changed
-            .user_profiles
-            .insert(username.to_string(), profile.clone());
-        self.persistence.save_state(&changed).await?;
-        *saved = changed;
+        let profile = self.save(|state| {
+            let profile = state
+                .user_profiles
+                .entry(username.to_string())
+                .or_insert_with(|| default_profile(username));
+            if let Some(display_name) = request.display_name {
+                profile.display_name = Some(display_name);
+            }
+            if let Some(avatar) = request.avatar {
+                profile.avatar = PersistedCatAvatar {
+                    breed: persisted_cat_breed(avatar.breed).to_string(),
+                    color: persisted_cat_color(avatar.color).to_string(),
+                    expression: persisted_cat_expression(avatar.expression).to_string(),
+                };
+            }
+            profile.last_seen = Timestamp::now();
+            profile.clone()
+        });
+        let profile = profile.await?;
         Ok(user_profile_from_persisted(&profile))
     }
 }

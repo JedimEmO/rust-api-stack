@@ -201,15 +201,19 @@ impl App {
                 let mut client = app.client.clone();
                 client.set_bearer_token(Some(token));
 
-                // Find the task to toggle
-                let task_index = app.tasks.lock_ref().iter()
-                    .position(|t| t.id == task_id);
+                let request = app.tasks.lock_ref().iter()
+                    .find(|t| t.id == task_id)
+                    .map(task_completion_update);
 
-                if let Some(index) = task_index {
-                    let request = task_completion_update(&app.tasks.lock_ref()[index]);
-
+                if let Some(request) = request {
                     if let Ok(updated_task) = client.update_task(request).await {
-                        app.tasks.lock_mut().set_cloned(index, updated_task);
+                        // The list can have changed while the request was under way.
+                        let mut tasks = app.tasks.lock_mut();
+                        let index = tasks.iter().position(|t| t.id == task_id);
+                        if let Some(index) = index {
+                            tasks.set_cloned(index, updated_task);
+                        }
+                        drop(tasks);
 
                         // Reload stats
                         Self::load_stats(app.clone());

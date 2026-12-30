@@ -34,10 +34,13 @@ Every authenticated request asks `is_active`, so this is the query to make cheap
 In a table with the primary key `(user_id, id)` it is one index lookup.
 In Redis, one hash per user does the same.
 
-Three things decide whether signing out can be trusted:
+Four things decide whether signing out can be trusted:
 
 - Read from the primary. A replica that lags keeps an ended session alive for as long as it lags.
 - Return an error when the store fails, never `false`. `false` signs the user out.
+- Lock the user in `insert`, `remove_user` and `remove_tenant`, unless one command does the work.
+  A `DELETE` in Postgres misses a row that is committed while it runs,
+  so a session that switches its tenant at that moment would survive.
 - Fail soon. A pool that waits 30 seconds for a connection lets requests pile up during an outage.
 
 `session_store_contract`, behind the `testing` feature, checks an implementation against the rest of the contract.

@@ -83,6 +83,11 @@ That is what makes signing out work before the token expires:
 | `end_user_sessions(user_id)` | everything the user has, for instance after a password change |
 | `end_tenant_sessions(user_id, tenant)` | the user's sessions in one tenant |
 
+Make the change first and end the sessions afterwards.
+A sign-in that is under way then notices the change, or its session ends with the others.
+An `IdentityProvider` of your own needs `credential_version` for that,
+if its credentials can be used more than once.
+
 The records are kept in a `SessionStore`.
 The default one is in memory, so it belongs to one process:
 a restart signs everybody out, and a second instance refuses the tokens of the first.

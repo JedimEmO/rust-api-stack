@@ -129,32 +129,29 @@ pub(super) fn generate_http_methods(service_def: &ServiceDefinition) -> proc_mac
         quote! {}
     };
 
-    // Wire names of UNAUTHORIZED and OPTIONAL_AUTH methods (canonical + legacy
-    // versions). A bad credential rejects a call to any other method; for these
-    // it downgrades to anonymous, as in the REST and file services.
-    let public_wire_names: Vec<String> = service_def
-        .methods
-        .iter()
-        .filter(|method| {
-            matches!(
-                method.auth,
-                AuthRequirement::Unauthorized | AuthRequirement::OptionalAuth
-            )
-        })
-        .flat_map(|method| {
-            std::iter::once(jsonrpc_method_wire_name(method)).chain(
-                method
+    // Whether the wire name of a request, canonical or of an older version, is one of the methods
+    // with this requirement.
+    let has_auth = |wanted: fn(&AuthRequirement) -> bool| {
+        let methods = service_def
+            .methods
+            .iter()
+            .filter(|method| wanted(&method.auth));
+        let names: Vec<String> = methods
+            .flat_map(|method| {
+                let versions = method
                     .versions
                     .iter()
-                    .map(|version| version.wire_name.clone()),
-            )
-        })
-        .collect();
-    let public_method_check = if public_wire_names.is_empty() {
-        quote! { false }
-    } else {
-        quote! { matches!(request.method.as_str(), #(#public_wire_names)|*) }
+                    .map(|version| version.wire_name.clone());
+                std::iter::once(jsonrpc_method_wire_name(method)).chain(versions)
+            })
+            .collect();
+        match names.is_empty() {
+            true => quote! { false },
+            false => quote! { matches!(request.method.as_str(), #(#names)|*) },
+        }
     };
+    let is_unauthorized = has_auth(|auth| matches!(auth, AuthRequirement::Unauthorized));
+    let is_optional = has_auth(|auth| matches!(auth, AuthRequirement::OptionalAuth));
 
     let method_dispatch = service_def
         .methods
@@ -280,17 +277,16 @@ pub(super) fn generate_http_methods(service_def: &ServiceDefinition) -> proc_mac
             async fn handle_parsed_request(&self, headers: axum::http::HeaderMap, extensions: axum::http::Extensions, request: ras_jsonrpc_types::JsonRpcRequest) -> ras_jsonrpc_types::JsonRpcResponse {
                 let request_id = request.id.clone();
 
-                // Resolve the credential to Ok(Some/None) or Err(error response), then
-                // apply a single downgrade decision: UNAUTHORIZED and OPTIONAL_AUTH
-                // methods are public, so any credential failure (failed CSRF,
-                // invalid/expired token) downgrades to anonymous rather than
-                // rejecting the whole request.
-                let __ras_method_is_public = #public_method_check;
+                // No credential is read for an UNAUTHORIZED method. For an OPTIONAL_AUTH one, any
+                // failure of the credential makes the caller anonymous. For the others it is the
+                // answer.
 
                 let auth_outcome: Result<
                     Option<ras_jsonrpc_core::AuthenticatedUser>,
                     ras_jsonrpc_types::JsonRpcResponse,
-                > = if let Some(auth_provider) = &self.auth_provider {
+                > = if #is_unauthorized {
+                    Ok(None)
+                } else if let Some(auth_provider) = &self.auth_provider {
                     match ras_jsonrpc_core::extract_auth_credential(&headers, &self.auth_transport) {
                         Ok(credential) => {
                             if ras_jsonrpc_core::validate_csrf_for_credential("POST", &headers, &credential, &self.auth_transport).is_err() {
@@ -334,7 +330,7 @@ pub(super) fn generate_http_methods(service_def: &ServiceDefinition) -> proc_mac
                 let authenticated_user = match auth_outcome {
                     Ok(user) => user,
                     Err(error_response) => {
-                        if __ras_method_is_public {
+                        if #is_optional {
                             None
                         } else {
                             return error_response;

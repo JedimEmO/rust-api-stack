@@ -101,7 +101,7 @@ impl PermissionManifest {
     /// Returns the operations a caller can reach without a resource check by the generated
     /// server, each with its service.
     ///
-    /// These rely on their handler, or on the permission alone, so a test can compare them
+    /// These rely on their handler, on the permission alone, or on the check of their channel, so a test can compare them
     /// with a reviewed list. Public operations are left out: they have no caller to check.
     pub fn unchecked_operations(
         &self,
@@ -350,6 +350,9 @@ pub enum AccessInfo {
     InHandler,
     /// `access: permission_only`; the permission is enough for every resource.
     PermissionOnly,
+    /// `access: channel`; the check of the channel is enough for the message. The channel has an
+    /// entry of its own.
+    Channel,
     /// The generated server asks the service before the handler runs.
     Checked {
         /// The resource, as named in the service definition.

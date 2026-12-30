@@ -4,7 +4,13 @@ use crate::{
     config::Config,
 };
 use anyhow::Result;
-use axum::Router;
+use axum::{
+    Router,
+    http::{
+        HeaderValue, Method,
+        header::{AUTHORIZATION, CONTENT_TYPE},
+    },
+};
 use bidirectional_chat_api::{ChatBuilder, auth::ChatAuthServiceBuilder, rest::ChatApiBuilder};
 use ras_identity_local::LocalUserProvider;
 use ras_identity_session::{JwtAlgorithm, JwtAuthProvider, SessionConfig, SessionService};
@@ -160,11 +166,14 @@ pub async fn build_application(
     let cors_layer = if config.server.cors.allow_any_origin {
         CorsLayer::permissive()
     } else {
-        let mut cors = CorsLayer::new();
-        for origin in &config.server.cors.allowed_origins {
-            cors = cors.allow_origin(origin.parse::<axum::http::HeaderValue>().unwrap());
-        }
-        cors
+        let origins = config.server.cors.allowed_origins.iter();
+        let origins: Vec<HeaderValue> = origins
+            .map(|origin| origin.parse())
+            .collect::<Result<_, _>>()?;
+        CorsLayer::new()
+            .allow_origin(origins)
+            .allow_methods([Method::GET, Method::POST, Method::PUT])
+            .allow_headers([AUTHORIZATION, CONTENT_TYPE])
     };
 
     // Combine all routers

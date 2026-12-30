@@ -42,6 +42,8 @@ Each crate has its own version;
 - `ras-identity-local` 0.3.1: the `LocalUserStore` trait and `LocalUserProvider::with_store`, for users in a database,
   and `LocalUserProvider::hash_password`.
 - `ras-identity-core` 0.1.2: the `TenantPermissions` trait.
+- `ras-identity-core` 0.1.2: `IdentityProvider::credential_version`, which has a default.
+  With it, a sign-in that is under way during a password change does not outlive the change.
 - `ras-jsonrpc-bidirectional-types` 0.5.0: `TenantConnectionManager`, the `tenant` module and `ConnectionInfo::tenant`.
 - `ras-jsonrpc-bidirectional-server` 0.6.0: `MessageHandler::scope_topic`.
 - OpenAPI and OpenRPC documents mark an operation that needs a tenant with `x-tenant-required`.

@@ -167,7 +167,6 @@ impl Membership {
 
     /// Sends a message to everybody in the room, the author included.
     pub(super) fn say(&self, text: &str) -> Posted {
-        self.set_typing(false);
         let mut state = self.rooms.lock();
         let id = state.next_message;
         state.next_message += 1;

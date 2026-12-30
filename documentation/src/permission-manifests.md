@@ -140,6 +140,7 @@ An entry looks like this:
 `auth` is one of `public`, `optional` (`OPTIONAL_AUTH`), `authenticated`, or `permissions`.
 `access` says how [access to the resource](resource-access.md) is decided:
 `checked`, with the `resource` and the `action`, `in_handler`, `permission_only`,
+`channel` for a message that relies on the check of its channel,
 or `undeclared` when the definition does not say.
 `tenant` is `required` or `exempt` in a service with [`tenancy`](tenancy.md), and `undeclared` elsewhere.
 A versioned operation appears once per callable wire method or path;

@@ -119,6 +119,44 @@ async fn a_concurrent_flood_is_coalesced_into_one_fetch() {
     );
 }
 
+/// A client sends a made-up key ID and hangs up, again and again.
+#[tokio::test(start_paused = true)]
+async fn a_caller_that_leaves_in_the_middle_does_not_lift_the_limit() {
+    let ring = KeyRing::new(ed("a", ED_A));
+    let endpoint = Arc::new(MockJwksEndpoint::new(&ring.jwks()));
+    let jwks = remote(&endpoint);
+    let validator = validator(&jwks);
+    assert!(accepted(&validator, &ring.sign(&claims()).unwrap()).await);
+    ring.rotate(ed("b", ED_B));
+    endpoint.publish(&ring.jwks());
+    endpoint.set_delay(Duration::from_secs(1));
+    tokio::time::advance(MIN_REFRESH).await;
+
+    for i in 0..20 {
+        let token = made_up(&format!("made-up-{i}"));
+        let lookup = validator.validate::<serde_json::Value>(&token);
+        let left = tokio::time::timeout(Duration::from_millis(100), lookup).await;
+        assert!(left.is_err() || i >= 10);
+    }
+    assert_eq!(endpoint.fetches(), 2, "one more after the first load");
+    // What was fetched for them is not lost.
+    assert!(accepted(&validator, &ring.sign(&claims()).unwrap()).await);
+    assert_eq!(endpoint.fetches(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refresh_that_waited_for_another_one_tells_how_that_ended() {
+    let endpoint = Arc::new(MockJwksEndpoint::new(&KeyRing::new(ed("a", ED_A)).jwks()));
+    endpoint.set_delay(Duration::from_millis(100));
+    let jwks = remote(&endpoint);
+    for (status, works) in [(503, false), (200, true)] {
+        endpoint.set_status(status);
+        let (first, second) = tokio::join!(jwks.refresh(), jwks.refresh());
+        assert_eq!([first.is_ok(), second.is_ok()], [works; 2], "{status}");
+    }
+    assert_eq!(endpoint.fetches(), 2);
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_unknown_key_id_is_remembered_per_key_id() {
     let ring = KeyRing::new(ed("a", ED_A));

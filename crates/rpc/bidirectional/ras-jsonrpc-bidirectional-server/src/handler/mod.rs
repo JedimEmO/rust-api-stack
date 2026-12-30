@@ -116,9 +116,20 @@ impl<H: MessageHandler> WebSocketHandler<H> {
             );
             return Ok(false);
         }
+        // What the service set up for the connection belongs to the first user.
+        if previous
+            .as_ref()
+            .is_some_and(|previous| previous.user_id != user.user_id)
+        {
+            warn!(
+                "Closing connection {}: the user changed on re-validation",
+                self.context.id
+            );
+            return Ok(false);
+        }
         let permissions_changed = previous
             .as_ref()
-            .map(|prev| prev.permissions != user.permissions || prev.user_id != user.user_id)
+            .map(|prev| prev.permissions != user.permissions)
             .unwrap_or(true);
 
         // Refresh cached identity/permissions in both stores

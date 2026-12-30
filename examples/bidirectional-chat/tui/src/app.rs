@@ -2,6 +2,7 @@ use crate::avatar::AvatarManager;
 use anyhow::{Context, Result};
 use bidirectional_chat_api::{
     ChatClient, ChatRoomConnection, ChatRoomIncoming, RoomEvent,
+    auth::{ChatAuthServiceClient, ChatAuthServiceClientBuilder},
     rest::{ChatApiClient, ChatApiClientBuilder, RoomInfo},
 };
 use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
@@ -213,6 +214,8 @@ pub fn room_index_for_key(key: char) -> Option<usize> {
 /// The signed-in user's side of the chat: REST calls, and one channel for the room they are in.
 pub struct ChatSession {
     clients: Option<(ChatApiClient, ChatClient)>,
+    /// Ends the session.
+    auth: Option<ChatAuthServiceClient>,
     /// Messages for the room. Dropping the sender closes the channel, which leaves the room.
     room: Option<mpsc::UnboundedSender<ChatRoomIncoming>>,
     event_tx: mpsc::UnboundedSender<AppEvent>,
@@ -222,6 +225,7 @@ impl ChatSession {
     pub fn new(event_tx: mpsc::UnboundedSender<AppEvent>) -> Self {
         Self {
             clients: None,
+            auth: None,
             room: None,
             event_tx,
         }
@@ -232,6 +236,11 @@ impl ChatSession {
             .build()
             .map_err(|error| anyhow::anyhow!(error))?;
         api.set_bearer_token(Some(token.clone()));
+        let mut auth = ChatAuthServiceClientBuilder::new(server_url)
+            .build()
+            .map_err(|error| anyhow::anyhow!(error))?;
+        auth.set_bearer_token(Some(token.clone()));
+        self.auth = Some(auth);
         let mut rooms = ChatClient::new(server_url);
         rooms.set_bearer_token(Some(token));
         self.clients = Some((api, rooms));
@@ -239,8 +248,14 @@ impl ChatSession {
         Ok(())
     }
 
-    pub fn sign_out(&mut self) {
+    /// Ends the session on the server too, so that a copy of the token is of no use.
+    pub async fn sign_out(&mut self) {
         self.room = None;
+        if let Some(auth) = self.auth.take()
+            && let Err(error) = auth.post_auth_logout().await
+        {
+            tracing::warn!(%error, "the session was not ended");
+        }
         if self.clients.take().is_some() {
             let _ = self.event_tx.send(AppEvent::Disconnected);
         }

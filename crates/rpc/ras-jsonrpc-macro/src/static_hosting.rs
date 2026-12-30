@@ -8,6 +8,9 @@ pub struct StaticHostingConfig {
     pub serve_explorer: bool,
     /// Path where the explorer will be served
     pub explorer_path: String,
+    /// `docs_require_auth`. Only the router of `build()` asks for a caller then, so the function
+    /// with the bare routes stays private.
+    pub require_auth: bool,
 }
 
 impl Default for StaticHostingConfig {
@@ -15,6 +18,7 @@ impl Default for StaticHostingConfig {
         Self {
             serve_explorer: false,
             explorer_path: "/explorer".to_string(),
+            require_auth: false,
         }
     }
 }
@@ -43,9 +47,11 @@ pub fn generate_static_hosting_code(
     let template_lit = syn::LitStr::new(TEMPLATE_CONTENT, proc_macro2::Span::call_site());
     let config_placeholder = ras_api_explorer_assets::CONFIG_PLACEHOLDER;
 
+    let visibility = (!config.require_auth).then(|| quote! { pub });
+
     quote! {
         /// Routes for the JSON-RPC explorer
-        pub fn #explorer_routes_fn(base_path: &str) -> ::axum::Router {
+        #visibility fn #explorer_routes_fn(base_path: &str) -> ::axum::Router {
             use ::axum::{response::Html, routing::get, Json};
 
             let explorer_path = format!("{}{}", base_path.trim_end_matches('/'), #explorer_path_suffix);
@@ -145,15 +151,25 @@ mod tests {
         let config = StaticHostingConfig {
             serve_explorer: true,
             explorer_path: "api/docs/".to_string(),
+            require_auth: false,
         };
 
         let tokens =
             generate_static_hosting_code(&config, &format_ident!("UserService"), "").to_string();
 
-        assert!(tokens.contains("userservice_explorer_routes"));
+        assert!(tokens.contains("pub fn userservice_explorer_routes"));
         assert!(tokens.contains("generate_userservice_openrpc"));
         assert!(tokens.contains("/api/docs"));
         assert!(tokens.contains("openrpc.json"));
+
         assert!(!tokens.contains("api/docs/"));
+
+        // Only the router of `build()` asks for a caller.
+        let gated = StaticHostingConfig {
+            require_auth: true,
+            ..config
+        };
+        let tokens = generate_static_hosting_code(&gated, &format_ident!("UserService"), "");
+        assert!(!tokens.to_string().contains("pub fn"));
     }
 }

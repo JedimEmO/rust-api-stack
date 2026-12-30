@@ -48,7 +48,7 @@ rest_service!({
 
 Every operation with a caller then needs a session with a tenant.
 A session without one is refused, with a 403 or `-32002`,
-before the server decodes the request, asks about a resource or runs a handler.
+before the server reads the body, asks about a resource or runs a handler.
 
 `tenant: none` exempts an operation, such as the list of tenants to choose from.
 An `OPTIONAL_AUTH` operation must say it, because an anonymous caller has no tenant.
@@ -110,6 +110,10 @@ Return the column, not the tenant you were called with.
 The server compares this with the session after `authorize_project` returns.
 When they differ, the client gets the same 404 as for a missing project, and the server logs an error,
 because the query behind it does not filter on the tenant.
+
+An error carries no row, so there is nothing to compare then.
+Return `Forbidden` only for a resource you found in the tenant, and `NotFound` for everything else.
+Otherwise a 403 tells the caller that another tenant has a project with this ID.
 
 ## One query per request
 

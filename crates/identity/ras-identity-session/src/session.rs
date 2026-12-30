@@ -134,10 +134,14 @@ impl SessionService {
     /// Signs a user in: the provider verifies `auth_payload`, and the token of the new session is
     /// returned.
     ///
-    /// The permission source is asked after the session is recorded. So when you change what a
-    /// user may do and then call [`end_user_sessions`](Self::end_user_sessions), no sign-in that
-    /// was under way keeps the old permissions. To keep a disabled account out, let the permission
-    /// source return an error for it.
+    /// After the session is recorded, the permission source is asked, and the provider for its
+    /// [`credential_version`](IdentityProvider::credential_version). So when you change a password
+    /// or what a user may do, and then call [`end_user_sessions`](Self::end_user_sessions), no
+    /// sign-in that was under way gets around the change. A provider without credential versions
+    /// cannot notice a disabled account that late; let the permission source return an error then.
+    ///
+    /// A sign-in that fails at this point may already have ended the user's oldest session, when
+    /// they had as many as [`SessionConfig::max_sessions_per_user`] allows.
     pub async fn begin_session(
         &self,
         provider_id: &str,
@@ -147,7 +151,14 @@ impl SessionService {
         let provider =
             provider.ok_or_else(|| IdentityError::ProviderNotFound(provider_id.to_string()))?;
 
-        let identity = provider.verify(auth_payload).await?;
+        // Without a record nothing can end the session, and the second look would be of no use.
+        let recorded = self.store.is_some();
+        let version = async || match recorded {
+            true => provider.credential_version(&auth_payload).await,
+            false => Ok(None),
+        };
+        let version_before = version().await?;
+        let identity = provider.verify(auth_payload.clone()).await?;
 
         // A provider may only issue identities in its own namespace: its
         // registered ID, or a sub-namespace such as `oauth2:google` under
@@ -186,6 +197,11 @@ impl SessionService {
         // another provider's identity owns.
         let limit = Some(self.config.max_sessions_per_user);
         self.issue(claims, limit, async |claims| {
+            if version().await? != version_before {
+                tracing::warn!(user = %sanitize_log_detail(&claims.sub),
+                    "sign-in refused: the credential changed in the meantime");
+                return Err(IdentityError::InvalidCredentials.into());
+            }
             if let Some(source) = &self.permissions_provider {
                 claims.permissions = source
                     .get_permissions(&identity)
@@ -200,8 +216,8 @@ impl SessionService {
 
     /// Records the session of `claims`, lets `grant` look up its permissions, and signs the token.
     ///
-    /// The order closes a race. Whoever takes a permission away changes the permission source
-    /// first and ends the sessions afterwards. Either the session is recorded by then, and ends
+    /// The order closes a race. Whoever takes a permission away or changes a password does that
+    /// first, and ends the sessions afterwards. Either the session is recorded by then, and ends
     /// with the others, or it is recorded later, and the lookup sees the change.
     async fn issue(
         &self,

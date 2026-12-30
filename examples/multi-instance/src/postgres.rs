@@ -97,7 +97,7 @@ impl SessionStore for Postgres {
         session: ActiveSession,
         limit: Option<usize>,
     ) -> Result<(), SessionError> {
-        let mut transaction = self.pool.begin().await.map_err(SessionError::unavailable)?;
+        let mut transaction = self.lock_sessions(&session.user_id).await?;
         sqlx::query(
             "INSERT INTO sessions (user_id, id, tenant, issued_at, expires_at)
              VALUES ($1, $2, $3, $4, $5)",
@@ -151,22 +151,47 @@ impl SessionStore for Postgres {
     }
 
     async fn remove_user(&self, user_id: &str) -> Result<usize, SessionError> {
-        sqlx::query("DELETE FROM sessions WHERE user_id = $1")
-            .bind(user_id)
-            .execute(&self.pool)
-            .await
-            .map(|deleted| deleted.rows_affected() as usize)
-            .map_err(SessionError::unavailable)
+        let delete = sqlx::query("DELETE FROM sessions WHERE user_id = $1").bind(user_id);
+        self.end_sessions(user_id, delete).await
     }
 
     async fn remove_tenant(&self, user_id: &str, tenant: &str) -> Result<usize, SessionError> {
-        sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND tenant = $2")
+        let delete = sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND tenant = $2")
             .bind(user_id)
-            .bind(tenant)
-            .execute(&self.pool)
+            .bind(tenant);
+        self.end_sessions(user_id, delete).await
+    }
+}
+
+type Query<'q> = sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>;
+
+impl Postgres {
+    /// Starts a transaction that has the sessions of a user for itself.
+    ///
+    /// A `DELETE` does not see a row that another transaction commits while it runs. Without the
+    /// lock, a session that is just being recorded would survive the end of all others.
+    async fn lock_sessions(
+        &self,
+        user_id: &str,
+    ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, SessionError> {
+        let mut transaction = self.pool.begin().await.map_err(SessionError::unavailable)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(user_id)
+            .execute(&mut *transaction)
             .await
-            .map(|deleted| deleted.rows_affected() as usize)
-            .map_err(SessionError::unavailable)
+            .map_err(SessionError::unavailable)?;
+        Ok(transaction)
+    }
+
+    async fn end_sessions(&self, user_id: &str, delete: Query<'_>) -> Result<usize, SessionError> {
+        let mut transaction = self.lock_sessions(user_id).await?;
+        let deleted = delete.execute(&mut *transaction).await;
+        let deleted = deleted.map_err(SessionError::unavailable)?;
+        transaction
+            .commit()
+            .await
+            .map_err(SessionError::unavailable)?;
+        Ok(deleted.rows_affected() as usize)
     }
 }
 

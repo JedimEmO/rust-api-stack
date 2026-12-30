@@ -269,6 +269,8 @@ session_service.end_session(&user).await?;
 session_service.end_user_sessions("local:alice").await?;
 ```
 
+Make the change before you end the sessions. A sign-in that is under way then notices it.
+
 The records live in a `SessionStore`.
 `InMemorySessionStore`, the default, belongs to one process:
 a restart ends every session, and an instance accepts only the tokens it issued.

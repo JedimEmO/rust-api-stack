@@ -15,7 +15,7 @@ use multi_instance_example::{
     postgres::Postgres,
 };
 use ras_channel_core::{ClientError, CloseReason};
-use ras_identity_session::session_store_contract;
+use ras_identity_session::{ActiveSession, SessionStore, session_store_contract};
 use reqwest::{Method, StatusCode};
 use serde_json::json;
 use sqlx::{AssertSqlSafe, Connection, PgConnection};
@@ -189,6 +189,48 @@ async fn the_session_store_holds_to_its_contract() {
     let database = Database::create().await;
     let store = Postgres::connect(&database.url()).await.unwrap();
     session_store_contract(Arc::new(store)).await;
+    database.drop().await;
+}
+
+/// A tenant switch records the new session before it removes the old one. A `DELETE` that began in
+/// between sees neither, so the two must not overlap.
+#[tokio::test]
+#[ignore = "needs Postgres; see the module documentation"]
+async fn no_session_is_recorded_while_those_of_its_user_end() {
+    let database = Database::create().await;
+    let store = Postgres::connect(&database.url()).await.unwrap();
+    let mut other = PgConnection::connect(&database.url()).await.unwrap();
+    for by_tenant in [false, true] {
+        let user = "local:ada".to_string();
+        let session = |id: &str| ActiveSession::new(id, &user, 0, i64::MAX).with_tenant("acme");
+        store.insert(session("old"), None).await.unwrap();
+
+        // Holds the row, so that the end of all sessions takes a while.
+        let mut held = other.begin().await.unwrap();
+        sqlx::query("SELECT 1 FROM sessions WHERE user_id = $1 FOR UPDATE")
+            .bind(&user)
+            .execute(&mut *held)
+            .await
+            .unwrap();
+        let end = tokio::spawn({
+            let (store, user) = (store.clone(), user.clone());
+            async move {
+                match by_tenant {
+                    true => store.remove_tenant(&user, "acme").await,
+                    false => store.remove_user(&user).await,
+                }
+            }
+        });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let insert = store.insert(session("new"), None);
+        let early = tokio::time::timeout(Duration::from_millis(300), insert).await;
+        assert!(early.is_err(), "recorded while the others end");
+
+        held.commit().await.unwrap();
+        assert_eq!(end.await.unwrap().unwrap(), 1);
+        store.remove_user(&user).await.unwrap();
+    }
+    other.close().await.unwrap();
     database.drop().await;
 }
 

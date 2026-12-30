@@ -76,7 +76,13 @@ impl From<&JwtClaims> for ActiveSession {
 /// - A failure is an error, never an answer. [`SessionError::unavailable`] wraps it; the request
 ///   is then answered with 503, and nobody is signed out or let in.
 ///
-/// No method has to be atomic with another one. A record is of no use after its `expires_at`, and
+/// - [`remove_user`](Self::remove_user) and [`remove_tenant`](Self::remove_tenant) leave no session
+///   behind whose [`insert`](Self::insert) completed before they did. A tenant switch records the
+///   new session and then removes the old one, and must not slip through between the two. In
+///   Postgres a `DELETE` does not see rows that were committed while it ran, so take a lock for
+///   the user in both. `DEL` on one hash per user in Redis does it alone.
+///
+/// A record is of no use after its `expires_at`, and
 /// removing it then is up to the store: with a time to live in Redis, or a scheduled `DELETE` in
 /// a database.
 ///

@@ -27,6 +27,10 @@ mod rooms;
 /// How long a user counts as typing after the last sign of it.
 const TYPING_FOR: Duration = Duration::from_secs(5);
 
+/// Starting again sooner is ignored. Each start and stop is an event for everybody in the room, and a
+/// client that cannot keep up with them would be disconnected.
+const TYPING_PAUSE: Duration = Duration::from_secs(1);
+
 /// Clones share the rooms.
 #[derive(Clone)]
 pub(crate) struct ChatServer {
@@ -53,10 +57,11 @@ impl ChatServer {
         }
         info!(rooms = saved.rooms.len(), "chat server ready");
 
+        let next_message = persistence.last_message_id().await? + 1;
         let rooms = saved.rooms.values();
         let rooms = rooms.map(|room| (room.id.clone(), room.name.clone()));
         Ok(Self {
-            rooms: Arc::new(Rooms::new(rooms, saved.next_message_id)),
+            rooms: Arc::new(Rooms::new(rooms, next_message)),
             saved: Arc::new(Mutex::new(saved)),
             persistence: Arc::new(persistence),
             rate_limit: Arc::new(RateLimit::new(rate_limit)),
@@ -93,16 +98,34 @@ impl ChatServer {
             Err(RoomIsFull) => return Ok(Err(format!("The room is full, with {max} users"))),
         };
 
-        let mut saved = self.saved.lock().await;
-        if !saved.rooms.contains_key(room_id) {
-            let mut changed = saved.clone();
+        if !self.saved.lock().await.rooms.contains_key(room_id) {
             let room = new_room(room_id, room_id);
-            changed.rooms.insert(room.id.clone(), room);
-            let result = self.persistence.save_state(&changed).await;
-            result.map_err(ChannelError::internal)?;
-            *saved = changed;
+            let saving = self.save(|state| {
+                state.rooms.entry(room.id.clone()).or_insert(room);
+            });
+            saving.await.map_err(ChannelError::internal)?;
         }
         Ok(Ok(membership))
+    }
+
+    /// Changes what is on disk.
+    ///
+    /// The rest runs in a task of its own: the caller can go away in the middle, and two changes
+    /// must not write the file at the same time.
+    async fn save<T: Send + 'static>(
+        &self,
+        change: impl FnOnce(&mut PersistedState) -> T,
+    ) -> Result<T> {
+        let mut saved = self.saved.clone().lock_owned().await;
+        let mut changed = saved.clone();
+        let result = change(&mut changed);
+        let persistence = self.persistence.clone();
+        let saving = tokio::spawn(async move {
+            persistence.save_state(&changed).await?;
+            *saved = changed;
+            Ok(result)
+        });
+        saving.await?
     }
 
     /// Sends a message to the room. The error is for the user.
@@ -155,18 +178,24 @@ impl ChatTrait for ChatServer {
         };
 
         let mut typing_until = None;
+        let mut may_start_typing = Instant::now();
         loop {
             tokio::select! {
                 message = channel.recv() => match message {
                     Some(ChatRoomIncoming::Say(text)) => {
                         typing_until = None;
+                        membership.set_typing(false);
                         if let Err(reason) = self.say(&membership, text).await {
                             channel.send(RoomEvent::Rejected { reason }).await?;
                         }
                     }
                     Some(ChatRoomIncoming::StartTyping) => {
-                        typing_until = Some(Instant::now() + TYPING_FOR);
-                        membership.set_typing(true);
+                        let now = Instant::now();
+                        if typing_until.is_some() || now >= may_start_typing {
+                            may_start_typing = now + TYPING_PAUSE;
+                            typing_until = Some(now + TYPING_FOR);
+                            membership.set_typing(true);
+                        }
                     }
                     Some(ChatRoomIncoming::StopTyping) => {
                         typing_until = None;

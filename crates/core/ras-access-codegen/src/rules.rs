@@ -233,6 +233,15 @@ fn check_access(
             "an OPTIONAL_AUTH operation requires no permission, so `permission_only` would \
                  let anyone in; use `resource.action(keys)` or `in_handler`",
         )),
+        Access::PermissionOnly(word)
+            if caller == CallerKind::Authenticated { permission: false } =>
+        {
+            Err(Error::new(
+                word.span(),
+                "WITH_PERMISSIONS([]) requires no permission, so `permission_only` would let every \
+                 signed-in caller in; use `resource.action(keys)` or `in_handler`",
+            ))
+        }
         Access::PermissionOnly(_) => Ok(()),
         Access::Check(check) => {
             let Some(guarded) = resources

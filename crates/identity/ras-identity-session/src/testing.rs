@@ -16,7 +16,8 @@ use uuid::Uuid;
 /// ```
 ///
 /// It uses user IDs of its own, so it can share a database with other tests, and removes what it
-/// recorded. It cannot tell whether reads come from a replica that lags.
+/// recorded. It cannot tell whether reads come from a replica that lags, nor whether a session can
+/// slip through while all sessions of its user end; that takes a test which holds up the database.
 pub async fn session_store_contract(store: Arc<dyn SessionStore>) {
     let store = Contract {
         store,

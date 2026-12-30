@@ -116,6 +116,13 @@ impl AccessRules {
                     fn #hook(#args) -> impl ::std::future::Future<Output = #result> + Send;
                 },
             };
+            let tenant_note = self.tenancy.then(|| {
+                quote! {
+                    ///
+                    /// The two must not tell whether another tenant has the resource, so return
+                    /// `Forbidden` only for one that belongs to `tenant`.
+                }
+            });
             let name = resource.name.unraw();
             let type_doc = format!(
                 "The loaded `{name}` that `{hook}` returns and the handler receives, such as a \
@@ -139,6 +146,7 @@ impl AccessRules {
                 /// when it returns `Ok`. Return `AccessError::NotFound` when the caller may not
                 /// know that the resource exists, and `AccessError::Forbidden` when they may see
                 /// it but not perform `action`.
+                #tenant_note
                 #signature
             }
         });
@@ -292,6 +300,18 @@ impl AccessRules {
                 }
             }
         };
+        self.manifest_guard(guard, access)
+    }
+
+    /// As [`manifest_fields`](Self::manifest_fields), for a message with `access: channel`.
+    pub fn channel_manifest_fields(&self, guard: Guard<'_>) -> TokenStream {
+        self.manifest_guard(
+            guard,
+            quote! { ras_permission_manifest::AccessInfo::Channel },
+        )
+    }
+
+    fn manifest_guard(&self, guard: Guard<'_>, access: TokenStream) -> TokenStream {
         let tenant = if self.requires_tenant(guard) {
             quote! { Required }
         } else if guard.options.tenant_none.is_some() {

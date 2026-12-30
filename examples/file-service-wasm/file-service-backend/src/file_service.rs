@@ -31,6 +31,8 @@ impl FileServiceImpl {
 
         debug!("Receiving file: {} (type: {:?})", file_name, content_type);
 
+        // Held in memory, which is why the limit of the API is low. For large files, write the
+        // chunks to a file as they come, like `file-service-example` does.
         let mut data = Vec::new();
         while let Some(chunk) = file.next_chunk().await? {
             data.extend_from_slice(&chunk);

@@ -58,7 +58,7 @@ rest_service!({
 
 In a service that declares `resources`, every `WITH_PERMISSIONS` and `OPTIONAL_AUTH` operation needs `access`.
 Leaving it out is a compile error, so an endpoint added next year cannot skip the question.
-`permission_only` is refused on `OPTIONAL_AUTH`, which requires no permission,
+`permission_only` is refused on `OPTIONAL_AUTH` and `WITH_PERMISSIONS([])`, which require no permission,
 and `access` is refused on `UNAUTHORIZED`, which has no caller.
 A service without `resources` needs no `access`, and its trait gets no extra items.
 

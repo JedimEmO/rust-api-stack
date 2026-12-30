@@ -1,6 +1,6 @@
 //! The permission manifest: an entry for each channel, and one for each message in it.
 
-use crate::parser::ServiceDefinition;
+use crate::parser::{MessageAccess, ServiceDefinition};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use ras_access_codegen::{ManifestEntry, permission_manifest};
@@ -25,6 +25,7 @@ pub fn generate(service: &ServiceDefinition) -> TokenStream {
         });
         for message in channel.messages() {
             let message_name = message.name.to_string();
+            let guard = channel.message_guard(message);
             entries.push(ManifestEntry {
                 id: format!("{}.{name}.{message_name}", service.service_name),
                 constant: format!("{name}_{message_name}"),
@@ -36,9 +37,10 @@ pub fn generate(service: &ServiceDefinition) -> TokenStream {
                     }
                 },
                 auth: message.auth.manifest(),
-                guard: service
-                    .access
-                    .manifest_fields(channel.message_guard(message)),
+                guard: match message.access {
+                    MessageAccess::Channel(_) => service.access.channel_manifest_fields(guard),
+                    MessageAccess::Own(_) => service.access.manifest_fields(guard),
+                },
                 name: message_name,
                 version: None,
                 canonical: None,

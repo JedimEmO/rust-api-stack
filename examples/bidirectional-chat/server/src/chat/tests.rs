@@ -218,6 +218,56 @@ async fn a_room_is_created_by_the_first_visit_and_survives_a_restart() {
 }
 
 #[tokio::test]
+async fn message_ids_go_on_after_a_restart() {
+    let chat = Chat::start().await;
+    let (mut alice, _) = chat.join("alice", "general").await;
+    let (mut bob, _) = chat.join("bob", "tea room").await;
+    for guest in [&mut alice, &mut bob] {
+        guest.say("hello").await;
+        assert_eq!(guest.hears().await, "hello");
+    }
+    alice.leave().await;
+    bob.leave().await;
+
+    let config = (*chat.server.config).clone();
+    let server = ChatServer::new(config, RateLimitConfig::default())
+        .await
+        .unwrap();
+    let restarted = Chat { server, ..chat };
+    let (mut alice, _) = restarted.join("alice", "general").await;
+    alice.say("again").await;
+    match alice.next().await {
+        RoomEvent::Message { message_id, .. } => assert_eq!(message_id, 3),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A client goes away while its change is being written.
+#[tokio::test]
+async fn a_change_is_saved_whole_when_its_caller_leaves() {
+    let chat = Chat::start().await;
+    let rename = |name: String| UpdateProfileRequest {
+        display_name: Some(name),
+        avatar: None,
+    };
+    for i in 0..50 {
+        let update = chat.server.update_profile("alice", rename(format!("a{i}")));
+        let _ = tokio::time::timeout(Duration::from_micros(i * 10), update).await;
+    }
+    chat.server
+        .update_profile("bob", rename("Bob".into()))
+        .await
+        .unwrap();
+    let saved = chat.server.persistence.load_state().await.unwrap();
+    let known = chat.server.saved.lock().await;
+    let names = |state: &PersistedState| {
+        ["alice", "bob"].map(|name| state.user_profiles.get(name)?.display_name.clone())
+    };
+    assert_eq!(names(&saved), names(&known));
+    assert_eq!(names(&saved)[1].as_deref(), Some("Bob"));
+}
+
+#[tokio::test]
 async fn the_rules_for_a_room_keep_others_out() {
     let chat = Chat::start_with(|config, _| {
         config.max_users_per_room = 1;
@@ -253,12 +303,32 @@ async fn typing_ends_with_a_message_a_stop_or_five_seconds() {
     assert_eq!(alice.next().await, typing("bob", true));
     bob.send(ChatRoomIncoming::StopTyping).await;
     assert_eq!(alice.next().await, typing("bob", false));
+    tokio::time::sleep(TYPING_PAUSE).await;
 
     bob.send(ChatRoomIncoming::StartTyping).await;
     assert_eq!(alice.next().await, typing("bob", true));
     bob.say("done").await;
     assert_eq!(alice.next().await, typing("bob", false));
     assert_eq!(alice.hears().await, "done");
+
+    // Also when the message is refused.
+    tokio::time::sleep(TYPING_PAUSE).await;
+    bob.send(ChatRoomIncoming::StartTyping).await;
+    assert_eq!(alice.next().await, typing("bob", true));
+    bob.say(&"x".repeat(100_000)).await;
+    assert_eq!(alice.next().await, typing("bob", false));
+
+    // Nobody has to hear a thousand starts and stops.
+    tokio::time::sleep(TYPING_PAUSE).await;
+    for _ in 0..1000 {
+        bob.send(ChatRoomIncoming::StartTyping).await;
+        bob.send(ChatRoomIncoming::StopTyping).await;
+    }
+    bob.say("still here").await;
+    assert_eq!(alice.next().await, typing("bob", true));
+    assert_eq!(alice.next().await, typing("bob", false));
+    assert_eq!(alice.hears().await, "still here");
+    tokio::time::sleep(TYPING_PAUSE).await;
 
     // A repeated start is not news, and prolongs the first one.
     bob.send(ChatRoomIncoming::StartTyping).await;

@@ -3,14 +3,18 @@ use bidirectional_chat_api::auth::{
     HealthResponse, LoginRequest, LoginResponse, RegisterRequest, RegisterResponse,
 };
 use jiff::Timestamp;
+use ras_auth_core::AuthenticatedUser;
 use ras_identity_core::{UserPermissions, VerifiedIdentity};
-use ras_identity_local::LocalUserProvider;
+use ras_identity_local::{LocalUserError, LocalUserProvider};
 use ras_identity_session::SessionService;
 use ras_rest_core::{RestError, RestResponse, RestResult};
 use serde_json::json;
 use std::collections::HashSet;
 use std::sync::Arc;
 use tracing::{debug, info, warn};
+
+/// The shortest password for a new account.
+const MIN_PASSWORD: usize = 8;
 
 #[derive(Clone)]
 pub(crate) struct ChatPermissions {
@@ -100,6 +104,20 @@ impl AuthHandlers {
     async fn handle_register(&self, request: RegisterRequest) -> RestResult<RegisterResponse> {
         debug!("Processing registration request");
 
+        // The name is shown to others and written to the log.
+        let name = &request.username;
+        let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
+        if !(1..=32).contains(&name.len()) || !name.chars().all(allowed) {
+            return Err(RestError::bad_request(
+                "A username has 1 to 32 letters, digits, dots, dashes and underscores",
+            ));
+        }
+        if request.password.chars().count() < MIN_PASSWORD {
+            return Err(RestError::bad_request(
+                "A password has at least 8 characters",
+            ));
+        }
+
         // Permissions follow the username, so a configured administrator who has no account yet
         // must not lose the name to whoever registers it first.
         if self.reserved_usernames.contains(&request.username) {
@@ -116,9 +134,17 @@ impl AuthHandlers {
                 request.display_name.clone(),
             )
             .await
-            .map_err(|e| {
-                warn!(username = %request.username, "Registration failed: {}", e);
-                RestError::conflict("Username already exists")
+            .map_err(|error| {
+                warn!(username = %request.username, %error, "Registration failed");
+                match error {
+                    LocalUserError::UserAlreadyExists { .. } => {
+                        RestError::conflict("Username already exists")
+                    }
+                    LocalUserError::PasswordTooLong { max_bytes } => {
+                        RestError::bad_request(format!("A password has at most {max_bytes} bytes"))
+                    }
+                    error => RestError::with_internal(500, "Registration failed", error),
+                }
             })?;
 
         info!(username = %request.username, email = ?request.email, "User registered successfully");
@@ -149,6 +175,13 @@ impl bidirectional_chat_api::auth::ChatAuthServiceTrait for AuthServiceImpl {
 
     async fn post_auth_register(&self, request: RegisterRequest) -> RestResult<RegisterResponse> {
         self.handlers.handle_register(request).await
+    }
+
+    /// Forgetting the token is not enough: whoever has a copy could go on.
+    async fn post_auth_logout(&self, user: &AuthenticatedUser) -> RestResult<()> {
+        let ended = self.handlers.session_service.end_session(user).await;
+        ended.map_err(|error| RestError::with_internal(503, "Try again later", error))?;
+        Ok(RestResponse::no_content())
     }
 
     async fn get_health(&self) -> RestResult<HealthResponse> {

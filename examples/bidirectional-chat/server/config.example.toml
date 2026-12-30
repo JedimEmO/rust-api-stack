@@ -35,9 +35,6 @@ max_room_name_length = 50
 # Maximum users per room (0 = unlimited)
 max_users_per_room = 0
 # Persistence settings
-persist_messages = true
-persist_rooms = true
-persist_profiles = true
 
 # Default rooms to create on first startup
 [[chat.default_rooms]]

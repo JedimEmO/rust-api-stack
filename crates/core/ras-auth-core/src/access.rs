@@ -61,6 +61,8 @@ pub fn log_access_denied(
     let user = user.as_deref().unwrap_or("anonymous");
     match error {
         AccessError::Internal(detail) => {
+            // An error of a database can quote the key, which the client chose.
+            let detail = sanitize_log_detail(&detail.to_string());
             tracing::error!(operation, resource, action, user, tenant, error = %detail, "access check failed");
         }
         AccessError::NotFound | AccessError::Forbidden => {

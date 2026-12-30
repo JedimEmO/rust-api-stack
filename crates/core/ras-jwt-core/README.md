@@ -129,6 +129,7 @@ The waiting matters.
 A key that signs before validators have seen it produces tokens they refuse,
 and a key removed while its tokens are alive cuts those sessions short.
 Wait at least the validators' refresh interval before step 2,
+and five minutes more when an HTTP cache is in between, because `jwks_router` lets it keep the document that long,
 and the token lifetime plus the clock leeway before step 3.
 
 All three methods take `&self`, so a running service rotates through its `Arc<KeyRing>`.
@@ -140,7 +141,7 @@ With the `axum` feature, `jwks_router(ring)` serves the published keys at `/.wel
 ## Fetching keys
 
 `RemoteJwks` fetches a JWKS document through an `HttpClient` and caches it.
-A token signed by a cached key is verified without any I/O.
+A token signed by a cached key is verified without any I/O, as long as the set is not due for a refresh.
 
 An unknown `kid` is a different matter, because it has two possible causes.
 The issuer may have rotated, in which case we want to fetch.
@@ -161,6 +162,7 @@ and every fetch replaces the whole set.
 A fetch that an attacker provoked therefore also brings in the key a valid token is waiting for.
 
 The set is fetched again when it is older than `refresh_interval`, 15 minutes by default.
+The request that notices it waits for the fetch, and the others go on with the old set.
 `RemoteJwks::spawn_refresh` does that from a background task, so no request waits for it.
 The task fetches at once. After a failed fetch it tries again after `min_refresh_interval`,
 and waits twice as long after each further failure, up to its regular period.

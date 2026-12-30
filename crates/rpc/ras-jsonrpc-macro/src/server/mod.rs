@@ -3,8 +3,11 @@
 use crate::ast::*;
 use quote::quote;
 use ras_access_codegen::HookStyle;
+
 mod dispatch;
 mod http;
+
+pub(crate) use dispatch::jsonrpc_method_wire_name;
 
 pub(crate) fn generate_server_code(service_def: &ServiceDefinition) -> proc_macro2::TokenStream {
     let service_name = &service_def.service_name;

@@ -224,6 +224,65 @@ async fn a_sign_in_under_way_does_not_keep_a_permission_that_was_taken_away() {
     ));
 }
 
+/// Signs in with a password that a user directory holds. A look at the password announces itself
+/// and waits, after it was found right.
+struct Passwords {
+    current: Mutex<&'static str>,
+    verified: Notify,
+    go_on: Notify,
+}
+
+#[async_trait]
+impl IdentityProvider for &'static Passwords {
+    fn provider_id(&self) -> &str {
+        "any"
+    }
+    async fn verify(&self, payload: serde_json::Value) -> IdentityResult<VerifiedIdentity> {
+        if payload["password"] != *self.current.lock().unwrap() {
+            return Err(IdentityError::InvalidCredentials);
+        }
+        self.verified.notify_one();
+        self.go_on.notified().await;
+        AnyUser::default().verify(json!({ "user": "alice" })).await
+    }
+    async fn credential_version(&self, _: &serde_json::Value) -> IdentityResult<Option<String>> {
+        Ok(Some(self.current.lock().unwrap().to_string()))
+    }
+}
+
+/// Whoever knows the old password signs in while it is being changed. The session is recorded after
+/// all others ended, so it would stay.
+#[tokio::test]
+async fn a_sign_in_under_way_does_not_outlive_a_password_change() {
+    let passwords: &Passwords = Box::leak(Box::new(Passwords {
+        current: Mutex::new("old"),
+        verified: Notify::new(),
+        go_on: Notify::new(),
+    }));
+    let cluster = Cluster::new(Directory::granting(&["read"]));
+    let service = cluster.instance().await;
+    service.register_provider(Box::new(passwords)).await;
+    let sign_in = |password: &'static str| {
+        let service = service.clone();
+        tokio::spawn(async move {
+            let payload = json!({ "password": password });
+            service.begin_session("any", payload).await
+        })
+    };
+
+    let attempt = sign_in("old");
+    passwords.verified.notified().await;
+    *passwords.current.lock().unwrap() = "new";
+    assert_eq!(service.end_user_sessions("any:alice").await.unwrap(), 0);
+    passwords.go_on.notify_one();
+    let refused = attempt.await.unwrap().unwrap_err();
+    assert!(!refused.is_outage());
+    assert!(cluster.store.sessions.is_empty());
+
+    passwords.go_on.notify_one();
+    assert!(sign_in("new").await.unwrap().is_ok());
+}
+
 #[tokio::test]
 async fn switching_does_not_wait_for_the_revocations_of_others() {
     let mut directory = Directory::granting(&["admin"]);

@@ -167,6 +167,18 @@ fn log_refusal(operation: &str, user: &AuthenticatedUser, reason: &str) {
 mod tests {
     use super::*;
 
+    /// Does not compile once `TenantId` implements `Deserialize`, because `_` is ambiguous then. A
+    /// request could name its own tenant.
+    #[test]
+    fn a_tenant_cannot_come_from_a_request() {
+        trait NotDeserialize<Marker> {
+            fn check() {}
+        }
+        impl<T> NotDeserialize<()> for T {}
+        impl<T: serde::de::DeserializeOwned> NotDeserialize<u8> for T {}
+        <TenantId as NotDeserialize<_>>::check();
+    }
+
     struct Row(&'static str);
 
     impl TenantOwned for Row {

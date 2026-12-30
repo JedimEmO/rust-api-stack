@@ -59,6 +59,22 @@ pub trait IdentityProvider: Send + Sync {
     fn provider_id(&self) -> &str;
 
     async fn verify(&self, auth_payload: serde_json::Value) -> IdentityResult<VerifiedIdentity>;
+
+    /// Something that changes whenever the credential of the account in `auth_payload` does, such
+    /// as the stored hash of a password. `None` when the account does not exist or may not be used.
+    ///
+    /// The session service asks before [`verify`](Self::verify), and again once the session is
+    /// recorded. It refuses the sign-in when the answers differ. So a sign-in with the old password
+    /// that is under way during a password change does not outlive the change.
+    ///
+    /// The value stays on the server and is never logged. The default suits a provider whose
+    /// credentials work once, such as an OAuth2 callback.
+    async fn credential_version(
+        &self,
+        _auth_payload: &serde_json::Value,
+    ) -> IdentityResult<Option<String>> {
+        Ok(None)
+    }
 }
 
 #[async_trait]

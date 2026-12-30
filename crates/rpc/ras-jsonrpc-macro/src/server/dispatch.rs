@@ -5,7 +5,7 @@ use quote::quote;
 use ras_access_codegen::{Checks, Enforcement};
 use syn::{Ident, Type};
 
-pub(super) fn jsonrpc_method_wire_name(method: &MethodDefinition) -> String {
+pub(crate) fn jsonrpc_method_wire_name(method: &MethodDefinition) -> String {
     method
         .wire_name
         .clone()

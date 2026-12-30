@@ -69,6 +69,9 @@ These endpoints are mounted at the root:
 - `GET /health`
 - `POST /auth/register`
 - `POST /auth/login`
+- `POST /auth/logout`, which ends the session of the token
+
+A username has up to 32 letters, digits, dots, dashes and underscores, and a password at least 8 characters.
 
 Register a user:
 

@@ -238,10 +238,10 @@ impl UserServiceTrait for UserServiceImpl {
         page: Option<u32>,
         per_page: Option<u32>,
     ) -> RestResult<TasksResponse> {
-        let tasks = self.state.tasks.lock().unwrap();
-        let page = page.unwrap_or(1).max(1);
+        let page = page.unwrap_or(1).max(1) as usize;
         let per_page = per_page.unwrap_or(10) as usize;
-        let skip = ((page - 1) * per_page as u32) as usize;
+        let skip = (page - 1).saturating_mul(per_page);
+        let tasks = self.state.tasks.lock().unwrap();
 
         let user_tasks = tasks.get(&user_id).cloned().unwrap_or_default();
 
@@ -346,6 +346,18 @@ mod tests {
                 .iter()
                 .map(|permission| (*permission).to_string()),
         )
+    }
+
+    #[tokio::test]
+    async fn a_page_far_beyond_the_end_is_empty() {
+        let service = empty_service();
+        let user = auth_user("1", &["user"]);
+        let search = |page, per_page| {
+            let id = "1".to_string();
+            service.get_users_by_user_id_tasks_search(&user, (), id, None, page, per_page)
+        };
+        let far = search(Some(u32::MAX), Some(u32::MAX)).await.unwrap();
+        assert!(far.body.tasks.is_empty());
     }
 
     #[tokio::test]

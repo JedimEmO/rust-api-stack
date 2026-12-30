@@ -192,25 +192,17 @@ async fn run_app(
                                 app.auth_password_input.pop();
                             }
                         },
-                        KeyCode::Char(c) => {
-                            match app.auth_field_focus {
-                                AuthField::Username => app.auth_username_input.push(c),
-                                AuthField::Password => app.auth_password_input.push(c),
-                            }
-                            tracing::debug!(
-                                "Input char: {}, username: {}, password len: {}",
-                                c,
-                                app.auth_username_input,
-                                app.auth_password_input.len()
-                            );
-                        }
+                        KeyCode::Char(c) => match app.auth_field_focus {
+                            AuthField::Username => app.auth_username_input.push(c),
+                            AuthField::Password => app.auth_password_input.push(c),
+                        },
                         _ => {}
                     }
                 }
                 AppScreen::RoomList => match key.code {
                     KeyCode::Char('q') | KeyCode::Char('Q') => {
                         let mut client = chat_client.lock().await;
-                        client.sign_out();
+                        client.sign_out().await;
                         return Ok(());
                     }
                     KeyCode::Char('r') | KeyCode::Char('R') => {
@@ -273,7 +265,7 @@ async fn run_app(
                                     "quit" | "exit" => {
                                         drop(app);
                                         let mut client = chat_client.lock().await;
-                                        client.sign_out();
+                                        client.sign_out().await;
                                         return Ok(());
                                     }
                                     _ => {

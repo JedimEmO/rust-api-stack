@@ -153,3 +153,22 @@ impl TenantPermissions for MemoryStore {
         Ok(member.map(|member| member.permissions.iter().map(ToString::to_string).collect()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The routes cannot show this: the sessions of a removed member end, so nobody gets here.
+    #[tokio::test]
+    async fn only_a_member_finds_the_projects_of_a_tenant() {
+        let store = MemoryStore::demo();
+        let acme = TenantId::new("acme").unwrap();
+        for (user, seen) in [("local:bob", 2), ("local:eve", 0), ("local:nobody", 0)] {
+            assert_eq!(store.list(&acme, user).await.unwrap().len(), seen, "{user}");
+            let found = store.find(&acme, user, 1).await.unwrap();
+            assert_eq!(found.is_some(), seen > 0, "{user}");
+        }
+        assert!(store.remove(&acme, "local:bob").await.unwrap());
+        assert!(store.list(&acme, "local:bob").await.unwrap().is_empty());
+    }
+}

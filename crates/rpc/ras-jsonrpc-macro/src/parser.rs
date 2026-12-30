@@ -154,6 +154,23 @@ impl Parse for ServiceDefinition {
             }
         }
 
+        let mut wire_names = std::collections::HashSet::new();
+        for method in &methods {
+            let versions = method
+                .versions
+                .iter()
+                .map(|version| version.wire_name.clone());
+            for name in versions.chain([crate::server::jsonrpc_method_wire_name(method)]) {
+                if wire_names.contains(&name) {
+                    return Err(syn::Error::new(
+                        method.name.span(),
+                        format!("two methods or versions have the wire name `{name}`"),
+                    ));
+                }
+                wire_names.insert(name);
+            }
+        }
+
         let access = AccessRules::new(
             &service_name,
             declarations,
@@ -632,6 +649,14 @@ mod example_diagnostics {
             (
                 "UNAUTHORIZED m(Req) -> Resp { examples: [ a { params: 1, result: 1 }, a { params: 2, result: 2 } ] }",
                 "duplicate example name `a`",
+            ),
+            (
+                "UNAUTHORIZED m(Req) -> Resp, UNAUTHORIZED m(Req) -> Resp",
+                "the wire name `m`",
+            ),
+            (
+                "UNAUTHORIZED m(Req) -> Resp, UNAUTHORIZED n(Req) -> Resp { versions: [ v1 { wire: \"m\", request: Req, response: Resp, migration: M } ] }",
+                "the wire name `m`",
             ),
             (
                 "UNAUTHORIZED m(Req) -> Resp { examples: [ a { params: 1, params: 2, result: 1 } ] }",
