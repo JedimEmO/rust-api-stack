@@ -142,7 +142,7 @@ An entry looks like this:
 `checked`, with the `resource` and the `action`, `in_handler`, `permission_only`,
 `channel` for a message that relies on the check of its channel,
 or `undeclared` when the definition does not say.
-`tenant` is `required` or `exempt` in a service with [`tenancy`](tenancy.md), and `undeclared` elsewhere.
+`tenant` is `required` or `exempt` in a service with [`tenancy`](tenancy.md), and `undeclared` elsewhere and on public operations.
 A versioned operation appears once per callable wire method or path;
 its old versions carry the `version` and point at the current operation through `canonical_operation_id`.
 The top-level `schema_version` field lets tooling check that it understands the format.

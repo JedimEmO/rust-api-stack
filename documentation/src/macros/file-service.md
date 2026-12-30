@@ -192,7 +192,7 @@ A `text` part is read into memory as a UTF-8 `String`.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `content_types: ["..."]` | empty | Content types listed in the OpenAPI document. |
-| `ranges: <bool>` | `false` | Advertise `206 Partial Content` in the OpenAPI document. |
+| `ranges: <bool>` | `false` | Set `x-ras-file.ranges` in the OpenAPI document. The 206, 304 and 412 responses are listed for every download. |
 | `access: ...` | none | How access to the resource is decided. Required on operations with a caller when the service declares `resources`; see [Resource access](../resource-access.md). |
 | `tenant: none` | none | Exempts the operation from the tenant that `tenancy` requires. One that requires a permission then refuses a session with a tenant; see [Tenancy](../tenancy.md#permissions-stay-in-their-tenant). |
 

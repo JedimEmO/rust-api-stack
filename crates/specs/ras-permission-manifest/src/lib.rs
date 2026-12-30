@@ -2,7 +2,7 @@
 //! requires.
 //!
 //! With their `permissions` feature, the service macros (`ras-rest-macro`,
-//! `ras-jsonrpc-macro`, `ras-file-macro` and `ras-jsonrpc-bidirectional-macro`)
+//! `ras-jsonrpc-macro`, `ras-file-macro`, `ras-channel-macro` and `ras-jsonrpc-bidirectional-macro`)
 //! generate values of these types from the service definition:
 //!
 //! - `generate_<service>_permission_manifest()` returns a

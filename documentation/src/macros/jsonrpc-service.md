@@ -574,6 +574,7 @@ A struct whose fields are all optional may be called with `params` left out.
 Success examples become standard example pairings.
 OpenRPC pairings cannot carry an error, so error examples go into `x-ras-error-examples`.
 Each method's `errors` list references the built-in errors it can produce,
+except a failed CSRF check (`-32004`) and an auth provider that is down (`-32006`),
 then lists the application codes its error examples use.
 
 Auth and versions are described with extensions on each method:

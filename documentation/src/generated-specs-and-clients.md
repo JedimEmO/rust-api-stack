@@ -115,6 +115,10 @@ and forwards it to `ras-transport-core/reqwest-no-provider`.
 Features are additive, so one crate in the build that keeps the defaults brings ring back.
 `tests/compile-fixtures/no-ring` is a consumer set up this way, and CI checks that its dependency tree has no `ring`.
 
+`ras-channel-macro` is different: it has no `reqwest` feature and no document.
+Its client opens a WebSocket, and `ras-channel-core` has `rustls` and `rustls-no-provider` for `wss://`.
+See the [`channel_service!` guide](macros/channel-service.md).
+
 For browser targets, compile client crates with `--target wasm32-unknown-unknown`
 and enable only the API crate's client-side feature set. See:
 

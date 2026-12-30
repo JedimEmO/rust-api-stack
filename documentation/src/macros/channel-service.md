@@ -438,6 +438,10 @@ socket.onmessage = (frame) => show(JSON.parse(frame.data));
 
 No OpenAPI or AsyncAPI document is generated for channels.
 
+A server that loses its power says nothing.
+The native client asks when it heard nothing for 60 seconds, and reports `Lost` after another 60.
+A browser does not tell a page about pings, so there the end comes when the browser itself gives up.
+
 ## Another encoding
 
 JSON is readable, and large.

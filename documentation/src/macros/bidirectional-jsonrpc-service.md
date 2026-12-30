@@ -99,7 +99,7 @@ The fields come in this order.
 | Field | Required | Contents |
 |---|---|---|
 | `service_name: <Ident>` | yes | Prefix for every generated item. |
-| `feature_gated: <bool>` | no, default `false` | Gate the generated code on the API crate's `server` and `client` features. Must come straight after `service_name`. |
+| `feature_gated: <bool>` | no, default `false` | Gate the generated code on the API crate's `server` and `client` features. Comes before `client_to_server`. |
 | `client_to_server: [...]` | yes, may be empty | Methods the client calls: `AUTH name(Request) -> Response`. |
 | `server_to_client: [...]` | yes, may be empty | Notifications the server sends: `name(Params)`. No response. |
 | `server_to_client_calls: []` | yes | Leave it empty. |
@@ -254,7 +254,8 @@ let websocket_service = ChatServiceBuilder::new(ChatServiceImpl, MyAuthProvider)
 
 Handler errors follow the same rule as in
 [`jsonrpc_service!`](jsonrpc-service.md#errors-the-client-sees).
-An error reaches the client as `-32603 "Internal error"` with no detail,
+An `AccessError` becomes `-32005`, `-32002` or `-32603`, as after a generated check.
+Any other error reaches the client as `-32603 "Internal error"` with no detail,
 unless the handler returns a `ras_jsonrpc_types::PublicRpcError` directly
 with a code outside the reserved range, or `-32602`:
 
