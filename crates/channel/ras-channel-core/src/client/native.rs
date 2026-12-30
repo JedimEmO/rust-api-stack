@@ -138,6 +138,8 @@ mod tests {
 
     /// A server that lost its power sends nothing, and no end of the connection either.
     #[tokio::test]
+    // The type of the error is the WebSocket library's.
+    #[allow(clippy::result_large_err)]
     async fn a_server_that_vanished_is_noticed_and_a_quiet_one_is_not() {
         for vanished in [true, false] {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
