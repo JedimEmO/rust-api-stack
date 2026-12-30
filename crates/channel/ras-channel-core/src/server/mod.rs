@@ -6,6 +6,7 @@ mod channel;
 mod config;
 mod driver;
 mod handshake;
+mod pace;
 mod shutdown;
 mod slots;
 mod spread;

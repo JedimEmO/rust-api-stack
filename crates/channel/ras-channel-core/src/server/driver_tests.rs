@@ -828,3 +828,77 @@ async fn messages_are_not_checked_long_before_the_handler_takes_them() {
     }
     assert_eq!(checked.lock().unwrap().len(), 3);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_client_that_sends_too_fast_is_slowed_down_and_loses_nothing() {
+    for refused in [false, true] {
+        let config = ChannelConfig {
+            messages_per_second: 10,
+            message_burst: 5,
+            ..Default::default()
+        };
+        let mut client = Client::connect(FakeGuard::default(), config, echo);
+
+        // In seconds after the start of each round.
+        for (round, expected) in [(0, 2.0), (1, 2.0)] {
+            let start = Instant::now();
+            for number in 0..25 {
+                match refused {
+                    true => client.send_raw(Ok(Message::Text("not a message".into()))),
+                    false => client.say(&number.to_string()),
+                }
+            }
+            for number in 0..25 {
+                let answer = client.next().await;
+                if !refused {
+                    assert_eq!(answer, said(&number.to_string()));
+                }
+                if number == 4 {
+                    let took = start.elapsed().as_secs_f64();
+                    assert!(took < 0.05, "round {round}: the burst took {took}");
+                }
+            }
+            let took = start.elapsed().as_secs_f64();
+            assert!((took - expected).abs() < 0.11, "round {round} took {took}");
+            // Long enough to earn the whole burst again, and no more than that.
+            sleep(Duration::from_secs(5)).await;
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_that_waits_for_its_turn_is_still_checked() {
+    let config = ChannelConfig {
+        messages_per_second: 1,
+        message_burst: 1,
+        idle_timeout: Duration::from_secs(31),
+        ..Default::default()
+    };
+    let guard = FakeGuard {
+        rechecks: Arc::new(Mutex::new(vec![
+            Ok("alice"),
+            Ok("alice"),
+            Err(CloseReason::SessionEnded),
+        ])),
+        ..Default::default()
+    };
+    let start = Instant::now();
+    let mut client = Client::connect(guard, config, echo);
+    for _ in 0..1_000 {
+        client.say("again");
+    }
+    let mut answers = 0;
+    let end = loop {
+        match client.next().await {
+            Ok(_) => answers += 1,
+            Err(reason) => break reason,
+        }
+    };
+    assert_eq!(end, CloseReason::SessionEnded);
+    let took = start.elapsed().as_secs();
+    assert!((45..=68).contains(&took), "{took} s, for three checks");
+    assert!(
+        (took - 1..=took + 1).contains(&answers),
+        "{answers} answers"
+    );
+}

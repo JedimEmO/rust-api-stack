@@ -288,11 +288,22 @@ async fn the_client_does_not_show_its_token() {
 /// The library answers every ping, and keeps the answers in memory until the client takes them.
 #[tokio::test]
 async fn a_client_that_pings_and_never_reads_does_not_fill_the_memory() {
+    let unlimited = flood_with_pings(Some(u32::MAX), Duration::from_secs(20)).await;
+    assert!(unlimited.is_some(), "the connection was not closed");
+    let limited = flood_with_pings(None, Duration::from_secs(1)).await;
+    assert_eq!(limited, None, "the server just stops to read");
+}
+
+/// Returns how much was sent when the server closed the connection.
+async fn flood_with_pings(per_second: Option<u32>, within: Duration) -> Option<usize> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let app = App::start_with(|builder| {
         let mut config = ras_channel_core::ChannelConfig::default();
         config.write_timeout = Duration::from_millis(500);
+        if let Some(per_second) = per_second {
+            config.messages_per_second = per_second;
+        }
         builder.config(config)
     })
     .await;
@@ -322,6 +333,5 @@ async fn a_client_that_pings_and_never_reads_does_not_fill_the_memory() {
         }
         panic!("the server took everything");
     };
-    let ended = tokio::time::timeout(Duration::from_secs(20), flood).await;
-    ended.expect("the connection was not closed");
+    tokio::time::timeout(within, flood).await.ok()
 }

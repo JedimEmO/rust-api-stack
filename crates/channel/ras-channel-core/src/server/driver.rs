@@ -2,7 +2,7 @@
 
 use super::{
     ChannelConfig, ChannelError, ChannelResult, ChannelSender, Shutdown, channel::Channel,
-    spread::between,
+    pace::Pace, spread::between,
 };
 use crate::{CloseReason, Codec, Frame, Refusal, RefusalReason};
 use axum::extract::ws::{CloseFrame, Message};
@@ -275,7 +275,9 @@ where
     S: Stream<Item = Result<Message, E>> + Unpin,
     E: Error + 'static,
 {
+    let mut pace = Pace::new(config);
     loop {
+        pace.wait().await;
         // The clock runs only while the server listens. A handler that is slow to take a message
         // does not make the client look silent.
         let frame = match timeout(config.idle_timeout, stream.next()).await {
