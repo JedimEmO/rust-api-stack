@@ -14,7 +14,7 @@ and exposes two constants:
   It loads nothing from other servers.
 - `CONFIG_PLACEHOLDER` marks the spot in `TEMPLATE` where the macros put the page's configuration:
   the service name, the protocol, the path of the spec document and the API base path, as JSON.
-  The JSON must have every `<` escaped (as `<`) so it cannot close the `<script>` element it sits in.
+  The JSON must have every `<` escaped (as `\u003c`) so it cannot close the `<script>` element it sits in.
 
 The macros embed `TEMPLATE` in the generated code as a string literal,
 so the page ships inside your binary and needs no files at run time.

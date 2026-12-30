@@ -24,7 +24,7 @@ Each crate has its own version;
   See the [resource access guide](documentation/src/resource-access.md).
 - The same macros write the check into OpenAPI and OpenRPC documents as `x-resource-access`,
   with the 404 response or the `-32005` error it can cause.
-- The same four macros: the service field `tenancy: required` limits a service to the tenant of the caller's session.
+- `channel_service!` and the same four macros: the service field `tenancy: required` limits a service to the tenant of the caller's session.
   Handlers and `authorize_<resource>` methods receive a `&TenantId`,
   a session without a tenant is refused unless the operation says `tenant: none`,
   and a resource of another tenant is answered like a missing one.
@@ -33,6 +33,13 @@ Each crate has its own version;
 - `ras-auth-core` 0.4.0: `TenantId`, `TenantOwned`, `confirm_tenant`, `require_tenant` and `refuse_tenant`.
 - `ras-identity-session` 0.6.0: `SessionService::switch_tenant` exchanges a session for one limited to a tenant,
   `end_tenant_sessions` ends a user's sessions in one, and `with_tenant_permissions` sets where memberships come from.
+- `ras-identity-session` 0.6.0: the `SessionStore` trait, for sessions that several instances share.
+  Pass one to `SessionService::with_session_store` or `SessionValidator::with_session_store`.
+  The `testing` feature has `session_store_contract`, which checks an implementation.
+- `ras-identity-session` 0.6.0: `SessionService::end_user_sessions` ends all sessions of a user.
+- `ras-auth-core` 0.4.0: `AuthenticatedUser::session_id` and `with_session_id`.
+- `ras-identity-local` 0.3.1: the `LocalUserStore` trait and `LocalUserProvider::with_store`, for users in a database,
+  and `LocalUserProvider::hash_password`.
 - `ras-identity-core` 0.1.2: the `TenantPermissions` trait.
 - `ras-jsonrpc-bidirectional-types` 0.5.0: `TenantConnectionManager`, the `tenant` module and `ConnectionInfo::tenant`.
 - `ras-jsonrpc-bidirectional-server` 0.6.0: `MessageHandler::scope_topic`.
@@ -70,7 +77,11 @@ Each crate has its own version;
   `ras-jsonrpc-bidirectional-types` 0.5.0, `ras-jsonrpc-bidirectional-server` 0.6.0, `ras-jsonrpc-bidirectional-client` 0.6.0,
   `ras-observability-core` 0.3.0 and `ras-observability-otel` 0.3.0.
   Bump them together.
-- **Breaking:** `ras-identity-session` 0.6.0: `JwtClaims` has a new field `tenant`, and `SessionError` a new variant `NotATenantMember`.
+- **Breaking:** `ras-identity-session` 0.6.0: `JwtClaims` has a new field `tenant`,
+  and `SessionError` the new variants `NotATenantMember` and `Unavailable`.
+- **Breaking:** `ras-identity-session` 0.6.0: `end_session` takes the `AuthenticatedUser` in place of the `jti`, and returns a `Result`.
+  `start_cleanup_task`, `cleanup_expired_sessions` and `active_session_count` are gone;
+  `InMemorySessionStore` drops expired sessions by itself.
 - **Breaking:** `ras-permission-manifest` 0.2.0: `OperationPermissions` has new fields `access` and `tenant`, and `SCHEMA_VERSION` is 3.
   A version 2 manifest still deserializes, with both as `Undeclared`.
   The `permissions` feature of the macros needs this version, so bump both together.
@@ -102,6 +113,10 @@ Each crate has its own version;
 - `ras-jsonrpc-macro` 0.5.0, `ras-jsonrpc-core` 0.4.0: the cause of a `-32603` answer was dropped.
   A failed handler, access check, response encoding or response migration is logged at `error`.
 - `ras-file-macro` 0.4.0, `ras-file-core` 0.3.0: rejected requests, and the detail of `UploadFailed` and `DownloadFailed`, were not logged.
+- `ras-identity-session` 0.6.0, `ras-jwt-core` 0.1.1: a good token was answered with 401 while the JWKS could not be fetched.
+  It is a 503 now.
+- `ras-identity-session` 0.6.0: a login waited for the slow identity provider of another login.
+- `ras-identity-oauth2` 0.4.1: the `Debug` output of `PkceChallenge` contained the code verifier.
 - An outage of the auth provider is logged at `error`, also where a public endpoint continues with an anonymous caller.
 - `ras-identity-oidc` 0.1.1: a login started with an empty `LoginBinding::Provided` accepted a callback from any browser.
   `start_login` refuses an empty binding.
@@ -115,6 +130,8 @@ Each crate has its own version;
 ### Documentation
 
 - Guides on [resource access](documentation/src/resource-access.md) and [tenancy](documentation/src/tenancy.md).
+- The tutorial declares the resources its later chapters check, and tells an outage from a bad token.
+- The OpenID Connect guide passes on the `iss` parameter, without which some providers' logins are refused.
 - Corrected the advice to override `AuthProvider::check_permissions` for tenant rules:
   it never sees which resource a request is about.
 - The file service guide enables the `multipart` feature of axum, which the generated code needs,

@@ -7,7 +7,7 @@ The generated server code needs auth types, the version migration trait and `tra
 which live in three different crates.
 This crate re-exports them under one path, `ras_jsonrpc_core`,
 so your API crate declares one dependency for them instead of three.
-It has no code of its own.
+Its own code is small: it turns the errors of a handler or a check into JSON-RPC errors.
 The generated code still names `ras-jsonrpc-types` directly for the wire types,
 which clients use too, so an API crate depends on both.
 
@@ -87,7 +87,8 @@ see the [identity and sessions chapter](../../../documentation/src/identity-and-
 It is a server-side type and does not implement `Serialize`.
 Its `Display` text names the required permissions and only the *number* of permissions the caller holds,
 so logging it does not leak the caller's grants.
-The generated server answers `TokenExpired` with `-32003`, any other authentication failure with `-32001`,
+The generated server answers `TokenExpired` with `-32003`, `Internal` with `-32006`,
+any other authentication failure with `-32001`,
 and a failed permission check with `-32002`, and never sends `has` to the client.
 
 ## Using it with the generated service
@@ -154,7 +155,7 @@ Notice how the handler signature follows the auth level.
 and `WITH_PERMISSIONS` handlers get the `AuthenticatedUser` that passed the check.
 
 A handler error reaches the client as `-32603 "Internal error"` with no detail,
-unless the handler returns a `PublicRpcError`;
+unless the handler returns a `PublicRpcError` or an `AccessError`;
 see [`ras-jsonrpc-types`](../ras-jsonrpc-types/README.md#errors-a-handler-sends-to-the-client).
 
 ## Cookie auth

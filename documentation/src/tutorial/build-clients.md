@@ -147,7 +147,8 @@ loop {
 ```
 
 It does not reconnect.
-After a break, load the tasks over REST and open the channel again.
+After a break, open the channel again and then load the tasks over REST.
+In the other order, a change between the two steps is lost.
 
 Use the generated clients directly at the edges of the application,
 and wrap them in small domain-specific adapters if the UI needs a simpler interface.

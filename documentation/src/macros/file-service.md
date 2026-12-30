@@ -194,7 +194,7 @@ A `text` part is read into memory as a UTF-8 `String`.
 | `content_types: ["..."]` | empty | Content types listed in the OpenAPI document. |
 | `ranges: <bool>` | `false` | Advertise `206 Partial Content` in the OpenAPI document. |
 | `access: ...` | none | How access to the resource is decided. Required on operations with a caller when the service declares `resources`; see [Resource access](../resource-access.md). |
-| `tenant: none` | none | Accepts sessions of any tenant or of none, in a service with `tenancy`; see [Tenancy](../tenancy.md). |
+| `tenant: none` | none | Exempts the operation from the tenant that `tenancy` requires. One that requires a permission then refuses a session with a tenant; see [Tenancy](../tenancy.md#permissions-stay-in-their-tenant). |
 
 `content_types` and `ranges` only describe the endpoint.
 The generated server does not filter responses by content type and does not parse `Range`;
@@ -365,8 +365,8 @@ let app = DocumentServiceBuilder::new(MyService::default())
 
 `path` is the route template, such as `/download/{id}`, not the request path,
 so it is safe to use as a metric label.
-A request rejected by authentication or authorization reaches neither hook.
-Every other request reaches both, once each,
+A request whose credential or permissions are refused reaches neither hook.
+Every other request reaches both, once each, also when a tenant or resource check refuses it,
 and `success` is `false` when the response status is 4xx or 5xx,
 such as a multipart part that breaks a limit or a handler error.
 [Observability](../observability.md) shows how to feed both hooks into OpenTelemetry.

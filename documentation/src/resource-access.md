@@ -144,7 +144,7 @@ keeps its rule in `policy.rs`, and `authorize_task_list` only calls it.
 
 The service answers with `Ok` or an `AccessError`:
 
-| `AccessError` | Return it when | REST and files | JSON-RPC and WebSocket |
+| `AccessError` | Return it when | REST and files | JSON-RPC |
 | --- | --- | --- | --- |
 | `NotFound` | The resource is missing, or the caller may not know that it exists. | 404 | `-32005` |
 | `Forbidden` | The caller may see the resource, but not do this to it. | 403 | `-32002` |
@@ -153,6 +153,9 @@ The service answers with `Ok` or an `AccessError`:
 A missing resource and a hidden one get the same response, byte for byte.
 A `403` on somebody else's task confirms that the task exists, so prefer `NotFound` for strangers.
 The time a check takes may still differ between the two.
+
+A channel answers with HTTP while it opens, with the same 404, 403 and 500.
+After that, a refused message gets a [refusal](macros/channel-service.md) and the channel stays open.
 
 The cause of an internal error is logged on the server and never sent.
 Each denial is logged with the operation, the resource, the action and the user ID, but not the key.
@@ -205,7 +208,9 @@ async fn post_moves(&self, user: &AuthenticatedUser, request: MoveTask) -> RestR
 }
 ```
 
-`?` turns the `AccessError` into the response the generated check would have sent, on every transport.
+`?` turns the `AccessError` into the response the generated check would have sent.
+A channel handler is the exception: returning the error ends the channel.
+Send the client a message of your own there when the channel should stay open.
 
 ## Anonymous callers
 

@@ -118,7 +118,7 @@ impl PermissionManifest {
     /// The operations that say `tenant: none` in a service with `tenancy: required`, each with its
     /// service.
     ///
-    /// These run for a session of any tenant or of none, so a test can compare them with a
+    /// These are not limited to the tenant of the session, so a test can compare them with a
     /// reviewed list.
     pub fn tenant_exempt_operations(
         &self,

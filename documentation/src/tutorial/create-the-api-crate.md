@@ -122,9 +122,17 @@ rest_service!({
     service_name: TaskService,
     base_path: "/api/v1",
     openapi: true,
+    resources: {
+        /// A project, visible to its members.
+        project(project_id: String): [read, write],
+    },
     endpoints: [
-        GET WITH_PERMISSIONS(["project:read"]) projects/{project_id: String}/tasks() -> TasksResponse,
-        POST WITH_PERMISSIONS(["task:write"]) projects/{project_id: String}/tasks(CreateTaskRequest) -> Task,
+        GET WITH_PERMISSIONS(["project:read"]) projects/{project_id: String}/tasks() -> TasksResponse {
+            access: project.read(project_id),
+        },
+        POST WITH_PERMISSIONS(["task:write"]) projects/{project_id: String}/tasks(CreateTaskRequest) -> Task {
+            access: project.write(project_id),
+        },
     ]
 });
 ```
@@ -152,6 +160,12 @@ file_service!({
     service_name: AttachmentService,
     base_path: "/api/v1/attachments",
     openapi: true,
+    resources: {
+        /// A task, visible to the members of its project.
+        task(task_id: String): [attach],
+        /// An attachment, visible to whoever sees its task.
+        attachment(attachment_id: String): [read],
+    },
     endpoints: [
         UPLOAD WITH_PERMISSIONS(["attachment:write"]) tasks/{task_id: String}/upload multipart {
             max_total_bytes: 52428800,
@@ -164,9 +178,12 @@ file_service!({
                     filename: required,
                 },
             ],
-        } -> AttachmentUploadResponse,
+        } -> AttachmentUploadResponse {
+            access: task.attach(task_id),
+        },
 
         DOWNLOAD WITH_PERMISSIONS(["attachment:read"]) download/{attachment_id: String} {
+            access: attachment.read(attachment_id),
             content_types: ["application/octet-stream"],
             ranges: true,
         },

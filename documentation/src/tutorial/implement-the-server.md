@@ -9,6 +9,7 @@ workspace-api = { path = "../workspace-api", default-features = false, features 
 ras-auth-core = "0.4.0"
 ras-rest-core = "0.3.0"
 ras-file-core = "0.3.0"
+ras-channel-core = { version = "0.1.0", features = ["server"] }
 axum = "0.8"
 tokio = { version = "1.0", features = ["full"] }
 async-trait = "0.1"
@@ -35,13 +36,18 @@ impl AuthProvider for AppAuthProvider {
                 .sessions
                 .lookup(&token)
                 .await
-                .map_err(|_| AuthError::InvalidToken)?;
+                .map_err(|error| AuthError::Internal(error.to_string()))?
+                .ok_or(AuthError::InvalidToken)?;
 
             Ok(AuthenticatedUser::new(session.user_id).with_permissions(session.permissions))
         })
     }
 }
 ```
+
+Keep the two errors apart.
+`InvalidToken` tells the client to sign in again,
+and `Internal` becomes a 503, so a database outage does not sign everybody out.
 
 Handlers do not parse tokens.
 A protected generated method receives the authenticated user as a typed argument.
@@ -108,7 +114,6 @@ impl TaskServiceTrait for TaskHandlers {
         Ok(RestResponse::created(task))
     }
 
-    // authorize_task and the other endpoints follow the same shape.
 }
 ```
 
@@ -148,14 +153,17 @@ pub struct UploadState {
 
 #[async_trait::async_trait]
 impl AttachmentServiceTrait for AttachmentHandlers {
+    type Task = TaskRow;
+    type Attachment = AttachmentRow;
     type TasksByTaskIdUploadState = UploadState;
 
     async fn tasks_by_task_id_upload_begin(
         &self,
         ctx: &FileRequestContext<'_>,
-        path: &AttachmentServiceTasksByTaskIdUploadPath,
+        task: TaskRow,
+        _path: &AttachmentServiceTasksByTaskIdUploadPath,
     ) -> FileResult<Self::TasksByTaskIdUploadState> {
-        self.attachments.reserve(ctx.user, &path.task_id).await
+        self.attachments.reserve(ctx.user, &task).await
     }
 
     async fn tasks_by_task_id_upload_part(
@@ -187,8 +195,13 @@ impl AttachmentServiceTrait for AttachmentHandlers {
     ) -> FileResult<JsonResponse<AttachmentUploadResponse>> {
         Ok(JsonResponse::ok(state.into_response()?))
     }
+
+    // authorize_task, authorize_attachment and the download handler are left out here.
 }
 ```
+
+`begin` receives the task that `authorize_task` returned.
+The check runs before the first byte of the file is read.
 
 Generated names include the path segments, so several uploads can coexist in one service.
 The authenticated user arrives in `ctx.user`,

@@ -287,6 +287,7 @@ so writing them as `async fn` works without `async_trait`.
 
 By default a handler error reaches the client as `-32603 "Internal error"` with no detail,
 so a database error at the end of a chain of `?`s never leaks internals.
+An `AccessError` is answered like the generated [resource check](../resource-access.md) would.
 To send an error the client can act on, return a `ras_jsonrpc_types::PublicRpcError` directly:
 
 ```rust,ignore
@@ -322,15 +323,15 @@ The generated server answers with these codes:
 | `-32600` | `Invalid Request` | `jsonrpc` is not `"2.0"`, or the `Content-Type` check failed. | 200, or 415 for `Content-Type` |
 | `-32601` | `Method not found: <name>` | No method has that wire name. | 200 |
 | `-32602` | `Invalid params` | The params do not decode as the request type, or a legacy request failed to migrate. | 200 |
-| `-32603` | `Internal error` | A handler error that is not a `PublicRpcError`, or a legacy response failed to migrate. | 200 |
+| `-32603` | `Internal error` | A handler error that is neither a `PublicRpcError` nor an `AccessError`, a resource check that failed, or a legacy response failed to migrate. | 200 |
 | `-32001` | `Authentication required` | No credential for a `WITH_PERMISSIONS` method, or an invalid one. | 401 |
-| `-32002` | `Insufficient permissions` | No permission group matched; `data.required` lists the permissions. Without `data`, a [resource check](../resource-access.md) answered `Forbidden`. | 403 |
+| `-32002` | `Insufficient permissions` | No permission group matched; `data.required` lists the permissions. Without `data`, a [resource check](../resource-access.md) answered `Forbidden`, or the session has the wrong [tenant](../tenancy.md). | 403 |
 | `-32003` | `Token expired` | The auth provider reported an expired token. | 401 |
 | `-32004` | `CSRF validation failed` | A cookie credential without a valid CSRF token. | 403 |
 | `-32005` | `Resource not found` | A resource check answered `NotFound`. | 200 |
 | `-32006` | `Authentication unavailable` | The auth provider failed with `AuthError::Internal`, so the credential may be good. | 503 |
 
-A credential that is present but invalid is rejected only for `WITH_PERMISSIONS` methods.
+A credential that is present but invalid is rejected for `WITH_PERMISSIONS` methods and for method names the service does not declare.
 `UNAUTHORIZED` and `OPTIONAL_AUTH` methods ignore it, as public REST and file routes do.
 Malformed bodies and auth rejections are logged server-side through `tracing`.
 
@@ -372,9 +373,9 @@ The builder methods are:
 | `with_usage_tracker(f)` | Async hook called once a call to a declared method passes authorization, before its params are decoded, with the headers (credentials redacted), the user and the request. |
 | `with_method_duration_tracker(f)` | Async hook called once the response is built, with the wire method name, the user, the duration and whether the call succeeded. |
 
-A call rejected by authentication or authorization, or to a method the service does not declare,
+A call whose credential or permissions are refused, or to a method the service does not declare,
 reaches neither hook.
-Every other call reaches both, once each.
+Every other call reaches both, once each, also when a tenant or resource check refuses it.
 `success` is `false` when the response is a JSON-RPC error,
 such as invalid params or a handler error.
 [Observability](../observability.md) shows how to feed both hooks into OpenTelemetry.

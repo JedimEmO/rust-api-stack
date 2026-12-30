@@ -80,8 +80,8 @@ mod tests;
 /// [resource access guide].
 ///
 /// `tenancy: required`, in the same place, limits calls, topics and broadcasts to the tenant of
-/// the connection's session. A method that says `{ tenant: none }` accepts any session. See the
-/// [tenancy guide].
+/// the connection's session. A method that says `{ tenant: none }` is exempt, and refuses a
+/// session with a tenant if it requires a permission. See the [tenancy guide].
 ///
 /// [resource access guide]: https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/resource-access.md
 /// [tenancy guide]: https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/tenancy.md

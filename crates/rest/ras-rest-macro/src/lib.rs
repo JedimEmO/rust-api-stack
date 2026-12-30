@@ -119,7 +119,8 @@ mod static_hosting;
 ///   after the headers. It holds what tower and axum layers around the router inserted.
 /// * `access: task.read(id)`, `in_handler` or `permission_only`: how access to the resource is
 ///   decided. See the [resource access guide].
-/// * `tenant: none`: accepts sessions of any tenant or of none, in a service with `tenancy`.
+/// * `tenant: none`: exempts the operation from the tenant that `tenancy` requires. If it requires
+///   a permission, it refuses a session with a tenant.
 /// * `examples: [...]`: request examples with their response or error, in the OpenAPI document.
 /// * `version: label` and `versions: [...]`: see below.
 ///

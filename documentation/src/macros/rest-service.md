@@ -228,7 +228,7 @@ POST WITH_PERMISSIONS(["admin"]) devices/{id: String}(Telemetry) -> Ack {
 | `headers: true` | Passes the request's `axum::http::HeaderMap` to the handler. |
 | `extensions: true` | Passes the request's `axum::http::Extensions` to the handler. |
 | `access: ...` | How access to the resource is decided. Required on operations with a caller when the service declares `resources`; see [Resource access](../resource-access.md). |
-| `tenant: none` | Accepts sessions of any tenant or of none, in a service with `tenancy`; see [Tenancy](../tenancy.md). |
+| `tenant: none` | Exempts the operation from the tenant that `tenancy` requires. One that requires a permission then refuses a session with a tenant; see [Tenancy](../tenancy.md#permissions-stay-in-their-tenant). |
 | `version: label` | The current version label; see [Versioning](#versioning). |
 | `versions: [...]` | Legacy routes; see [Versioning](#versioning). |
 | `examples: [...]` | Request examples; see [Examples](#examples). |
@@ -458,8 +458,8 @@ The builder methods are:
 | `with_usage_tracker(f)` | Async hook called once authorization passes, before the body is decoded, with the headers (credentials redacted), the user, the HTTP method and the route path. |
 | `with_method_duration_tracker(f)` | Async hook called once the response is built, with the HTTP method, the route path, the user, the duration and whether the request succeeded. |
 
-A request rejected by authentication or authorization reaches neither hook.
-Every other request reaches both, once each.
+A request whose path or query does not decode, or whose credential or permissions are refused, reaches neither hook.
+Every other request reaches both, once each. That includes one refused by a tenant or resource check.
 `success` is `false` when the response status is 4xx or 5xx,
 such as a body that does not decode or a handler error.
 [Observability](../observability.md) shows how to feed both hooks into OpenTelemetry.

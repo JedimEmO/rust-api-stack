@@ -77,7 +77,7 @@ An error response to a request whose id could not be read, such as a parse error
 | -32006 | `AUTHENTICATION_UNAVAILABLE` | `authentication_unavailable()` | `Authentication unavailable` |
 
 The first five are the codes JSON-RPC 2.0 defines.
-The other four are this project's codes for authentication and CSRF failures,
+The others are this project's codes for authentication, CSRF and access failures,
 taken from the range JSON-RPC reserves for servers.
 
 `invalid_params` and `internal_error` take a `details` string and discard it,
