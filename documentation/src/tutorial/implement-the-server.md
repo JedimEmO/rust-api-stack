@@ -6,9 +6,10 @@ and implements the generated traits.
 ```toml
 [dependencies]
 workspace-api = { path = "../workspace-api", default-features = false, features = ["server"] }
-ras-auth-core = "0.3.0"
-ras-rest-core = "0.2.1"
-ras-file-core = "0.2.1"
+ras-auth-core = "0.4.0"
+ras-rest-core = "0.3.0"
+ras-file-core = "0.3.0"
+ras-channel-core = { version = "0.1.0", features = ["server"] }
 axum = "0.8"
 tokio = { version = "1.0", features = ["full"] }
 async-trait = "0.1"
@@ -22,7 +23,6 @@ and before the handler.
 
 ```rust,ignore
 use ras_auth_core::{AuthError, AuthFuture, AuthProvider, AuthenticatedUser};
-use std::collections::HashSet;
 
 #[derive(Clone)]
 pub struct AppAuthProvider {
@@ -36,17 +36,18 @@ impl AuthProvider for AppAuthProvider {
                 .sessions
                 .lookup(&token)
                 .await
-                .map_err(|_| AuthError::InvalidToken)?;
+                .map_err(|error| AuthError::Internal(error.to_string()))?
+                .ok_or(AuthError::InvalidToken)?;
 
-            Ok(AuthenticatedUser {
-                user_id: session.user_id,
-                permissions: session.permissions.into_iter().collect::<HashSet<_>>(),
-                metadata: None,
-            })
+            Ok(AuthenticatedUser::new(session.user_id).with_permissions(session.permissions))
         })
     }
 }
 ```
+
+Keep the two errors apart.
+`InvalidToken` tells the client to sign in again,
+and `Internal` becomes a 503, so a database outage does not sign everybody out.
 
 Handlers do not parse tokens.
 A protected generated method receives the authenticated user as a typed argument.
@@ -57,10 +58,11 @@ Generated REST handler methods return `RestResult<T>`,
 which carries either a `RestResponse` with its status or a `RestError`.
 
 ```rust,ignore
-use ras_auth_core::AuthenticatedUser;
+use ras_auth_core::{AccessError, AccessResult, AuthenticatedUser};
 use ras_rest_core::{RestResponse, RestResult};
 use workspace_api::{
-    CreateTaskRequest, Task, TaskServiceTrait, TasksResponse,
+    CreateTaskRequest, Task, TaskServiceProjectAction, TaskServiceProjectKey, TaskServiceTrait,
+    TasksResponse,
 };
 
 #[derive(Clone)]
@@ -70,29 +72,57 @@ pub struct TaskHandlers {
 
 #[async_trait::async_trait]
 impl TaskServiceTrait for TaskHandlers {
-    async fn get_projects_by_project_id_tasks(
+    type Project = ProjectRow;
+
+    async fn authorize_project(
         &self,
         user: &AuthenticatedUser,
-        project_id: String,
+        action: TaskServiceProjectAction,
+        key: TaskServiceProjectKey<'_>,
+    ) -> AccessResult<ProjectRow> {
+        let project = self
+            .tasks
+            .project(key.project_id)
+            .await
+            .map_err(AccessError::internal)?
+            .ok_or(AccessError::NotFound)?;
+        match (project.role_of(&user.user_id), action) {
+            (None, _) => Err(AccessError::NotFound),
+            (Some(Role::Viewer), TaskServiceProjectAction::Write) => Err(AccessError::Forbidden),
+            (Some(_), _) => Ok(project),
+        }
+    }
+
+    async fn get_projects_by_project_id_tasks(
+        &self,
+        _user: &AuthenticatedUser,
+        project: ProjectRow,
+        _project_id: String,
     ) -> RestResult<TasksResponse> {
-        let tasks = self.tasks.visible_to(user, &project_id).await?;
+        let tasks = self.tasks.in_project(&project).await?;
         Ok(RestResponse::ok(TasksResponse { tasks }))
     }
 
     async fn post_projects_by_project_id_tasks(
         &self,
         user: &AuthenticatedUser,
-        project_id: String,
+        project: ProjectRow,
+        _project_id: String,
         request: CreateTaskRequest,
     ) -> RestResult<Task> {
-        let task = self.tasks.create(user, project_id, request).await?;
+        let task = self.tasks.create(user, &project, request).await?;
         Ok(RestResponse::created(task))
     }
+
 }
 ```
 
+`authorize_project` answers for every operation on a project, so the membership rule is written once.
+The server calls it after the permission check, and a handler only runs with the `ProjectRow` it returned.
+Somebody outside the project gets the same 404 as for a project that does not exist.
+
 The generated signature mirrors the API declaration.
-Protected endpoints get `&AuthenticatedUser`, path parameters are typed arguments,
+Protected endpoints get `&AuthenticatedUser`, then the checked resource, path parameters are typed arguments,
 and request bodies are typed structs.
 The method name is the HTTP method followed by the path, with `by_` before each path parameter.
 
@@ -123,14 +153,17 @@ pub struct UploadState {
 
 #[async_trait::async_trait]
 impl AttachmentServiceTrait for AttachmentHandlers {
+    type Task = TaskRow;
+    type Attachment = AttachmentRow;
     type TasksByTaskIdUploadState = UploadState;
 
     async fn tasks_by_task_id_upload_begin(
         &self,
         ctx: &FileRequestContext<'_>,
-        path: &AttachmentServiceTasksByTaskIdUploadPath,
+        task: TaskRow,
+        _path: &AttachmentServiceTasksByTaskIdUploadPath,
     ) -> FileResult<Self::TasksByTaskIdUploadState> {
-        self.attachments.reserve(ctx.user, &path.task_id).await
+        self.attachments.reserve(ctx.user, &task).await
     }
 
     async fn tasks_by_task_id_upload_part(
@@ -162,8 +195,13 @@ impl AttachmentServiceTrait for AttachmentHandlers {
     ) -> FileResult<JsonResponse<AttachmentUploadResponse>> {
         Ok(JsonResponse::ok(state.into_response()?))
     }
+
+    // authorize_task, authorize_attachment and the download handler are left out here.
 }
 ```
+
+`begin` receives the task that `authorize_task` returned.
+The check runs before the first byte of the file is read.
 
 Generated names include the path segments, so several uploads can coexist in one service.
 The authenticated user arrives in `ctx.user`,
@@ -190,8 +228,8 @@ let app = axum::Router::new()
     .merge(attachment_routes);
 ```
 
-For the WebSocket service, mount the generated service on an Axum route,
-as the [bidirectional macro guide](../macros/bidirectional-jsonrpc-service.md) shows.
+The activity channel is a router too, from `ActivityBuilder`.
+The [channel guide](../macros/channel-service.md#implementing-the-server) shows how to implement and mount it.
 
 ## Generate the specs during the build
 

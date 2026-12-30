@@ -7,7 +7,7 @@ use ras_rest_macro::rest_service;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -461,11 +461,7 @@ impl AuthProvider for TokenAuth {
     fn authenticate(&self, token: String) -> AuthFuture<'_> {
         Box::pin(async move {
             if token == "good" {
-                Ok(AuthenticatedUser {
-                    user_id: "u".into(),
-                    permissions: HashSet::new(),
-                    metadata: None,
-                })
+                Ok(AuthenticatedUser::new("u"))
             } else {
                 Err(AuthError::InvalidToken)
             }

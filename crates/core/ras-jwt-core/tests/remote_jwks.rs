@@ -119,6 +119,44 @@ async fn a_concurrent_flood_is_coalesced_into_one_fetch() {
     );
 }
 
+/// A client sends a made-up key ID and hangs up, again and again.
+#[tokio::test(start_paused = true)]
+async fn a_caller_that_leaves_in_the_middle_does_not_lift_the_limit() {
+    let ring = KeyRing::new(ed("a", ED_A));
+    let endpoint = Arc::new(MockJwksEndpoint::new(&ring.jwks()));
+    let jwks = remote(&endpoint);
+    let validator = validator(&jwks);
+    assert!(accepted(&validator, &ring.sign(&claims()).unwrap()).await);
+    ring.rotate(ed("b", ED_B));
+    endpoint.publish(&ring.jwks());
+    endpoint.set_delay(Duration::from_secs(1));
+    tokio::time::advance(MIN_REFRESH).await;
+
+    for i in 0..20 {
+        let token = made_up(&format!("made-up-{i}"));
+        let lookup = validator.validate::<serde_json::Value>(&token);
+        let left = tokio::time::timeout(Duration::from_millis(100), lookup).await;
+        assert!(left.is_err() || i >= 10);
+    }
+    assert_eq!(endpoint.fetches(), 2, "one more after the first load");
+    // What was fetched for them is not lost.
+    assert!(accepted(&validator, &ring.sign(&claims()).unwrap()).await);
+    assert_eq!(endpoint.fetches(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refresh_that_waited_for_another_one_tells_how_that_ended() {
+    let endpoint = Arc::new(MockJwksEndpoint::new(&KeyRing::new(ed("a", ED_A)).jwks()));
+    endpoint.set_delay(Duration::from_millis(100));
+    let jwks = remote(&endpoint);
+    for (status, works) in [(503, false), (200, true)] {
+        endpoint.set_status(status);
+        let (first, second) = tokio::join!(jwks.refresh(), jwks.refresh());
+        assert_eq!([first.is_ok(), second.is_ok()], [works; 2], "{status}");
+    }
+    assert_eq!(endpoint.fetches(), 2);
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_unknown_key_id_is_remembered_per_key_id() {
     let ring = KeyRing::new(ed("a", ED_A));
@@ -206,6 +244,44 @@ async fn a_failed_fetch_keeps_the_previous_keys() {
         assert!(jwks.refresh().await.is_err(), "status {status}");
         assert!(accepted(&validator, &token).await, "status {status}");
     }
+}
+
+/// The issuer rotated, and cannot be reached. Whether the key exists is not known then, so a good
+/// token must not be called a bad one.
+#[tokio::test(start_paused = true)]
+async fn a_key_that_could_not_be_looked_up_is_unavailable_and_not_unknown() {
+    let ring = KeyRing::new(ed("a", ED_A));
+    let endpoint = Arc::new(MockJwksEndpoint::new(&ring.jwks()));
+    let validator = validator(&remote(&endpoint));
+    assert!(accepted(&validator, &ring.sign(&claims()).unwrap()).await);
+    let error = async |token: String| {
+        let result = validator.validate::<serde_json::Value>(&token).await;
+        result.unwrap_err()
+    };
+    tokio::time::advance(MIN_REFRESH).await;
+    assert!(matches!(error(made_up("x")).await, JwtError::UnknownKey));
+
+    ring.rotate(ed("b", ED_B));
+    let token = ring.sign(&claims()).unwrap();
+    endpoint.set_status(503);
+    endpoint.set_body(serde_json::to_vec(&ring.jwks()).unwrap());
+    tokio::time::advance(MIN_REFRESH).await;
+    for _ in 0..50 {
+        assert!(matches!(
+            error(token.clone()).await,
+            JwtError::KeysUnavailable(_)
+        ));
+    }
+    assert_eq!(endpoint.fetches(), 3, "an outage does not lift the limit");
+    assert!(
+        matches!(error(made_up("x")).await, JwtError::UnknownKey),
+        "a fetch before the outage did not contain it"
+    );
+
+    endpoint.set_status(200);
+    tokio::time::advance(MIN_REFRESH).await;
+    assert!(accepted(&validator, &token).await);
+    assert!(matches!(error(made_up("y")).await, JwtError::UnknownKey));
 }
 
 #[tokio::test(start_paused = true)]

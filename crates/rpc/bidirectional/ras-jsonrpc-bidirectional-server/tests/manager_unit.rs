@@ -19,11 +19,7 @@ use ras_jsonrpc_types::JsonRpcResponse;
 use tokio::sync::{mpsc, oneshot};
 
 fn user(id: &str, perms: &[&str]) -> AuthenticatedUser {
-    AuthenticatedUser {
-        user_id: id.to_string(),
-        permissions: perms.iter().map(|s| s.to_string()).collect::<HashSet<_>>(),
-        metadata: None,
-    }
+    AuthenticatedUser::new(id).with_permissions(perms.iter().map(|s| s.to_string()))
 }
 
 /// Build a connection paired with a real receiver so we can observe sends.

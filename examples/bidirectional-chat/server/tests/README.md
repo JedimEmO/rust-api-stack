@@ -13,8 +13,9 @@ Configuration, persistence and startup:
 - room, admin, rate-limit, CORS and logging settings
 - the persistence layer: saving and reloading server state and room messages
 - startup and the health check through the `axum-test` mock transport
-- one router-level test that binds a local port, registers and signs in over REST,
-  connects to `/ws` with the generated client, and checks persisted messages and disconnect cleanup
+- entering a room over a local port with the generated client, with and without a session,
+  and the messages that are saved
+- the REST endpoints for moderation, with and without the permission
 
 ## `auth_lifecycle_tests.rs`
 
@@ -25,19 +26,18 @@ Login, registration and permissions through the real REST handlers:
 - admin and regular-user permissions in the JWT claims
 - several users signing in at the same time
 
-## WebSocket flow tests
+## Tests of the rooms
 
-The unit tests in [`../src/chat/tests.rs`](../src/chat/tests.rs) run the generated `ChatServiceHandler`
-against the real `ChatServer`, through the in-memory `WebSocketIo` adapter and connection manager.
-No socket is bound. They cover:
+The unit tests in [`../src/chat/tests.rs`](../src/chat/tests.rs) run the handler of the channel
+against the real `ChatServer`, with `Channel::detached` in place of a connection. They cover:
 
-- joining a room and broadcasting a message to every member
-- `list_rooms` user counts and `leave_room` notifications
-- reading and updating profiles, including multi-word cat avatar values
-- permission checks, moderator kicks and admin announcements
-- cleaning up typing state and room membership on disconnect
-- an error response followed by a successful request on the same connection
-- the per-user `messages_per_minute` limit
+- a message reaches everybody in the room and nobody else, and is saved
+- entering and leaving, also with two connections of one user, and however a connection ends
+- rooms that are created by the first visit, and the rules for their names and size
+- typing that ends with a message, a stop or after five seconds
+- the `messages_per_minute` limit, also after coming back
+- kicks, announcements, and a guest who does not keep up
+- profiles, including multi-word cat avatar values
 
 ## Running them
 

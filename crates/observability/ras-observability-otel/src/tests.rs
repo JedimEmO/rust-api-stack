@@ -61,13 +61,7 @@ async fn test_otel_usage_tracker() {
     let tracker = OtelUsageTracker::new(metrics.clone());
 
     // Test with authenticated user
-    let user = AuthenticatedUser {
-        user_id: "test_user_123".to_string(),
-        permissions: vec!["read".to_string(), "write".to_string()]
-            .into_iter()
-            .collect(),
-        metadata: None,
-    };
+    let user = AuthenticatedUser::new("test_user_123").with_permissions(["read", "write"]);
 
     let mut headers = HeaderMap::new();
     headers.insert("user-agent", "TestClient/1.0".parse().unwrap());
@@ -89,11 +83,7 @@ async fn test_otel_method_duration_tracker() {
     let tracker = OtelMethodDurationTracker::new(metrics.clone());
 
     let context = RequestContext::rest("DELETE", "/api/items/123");
-    let user = AuthenticatedUser {
-        user_id: "admin".to_string(),
-        permissions: vec!["admin".to_string()].into_iter().collect(),
-        metadata: None,
-    };
+    let user = AuthenticatedUser::new("admin").with_permissions(["admin"]);
 
     // Test with authenticated user
     tracker

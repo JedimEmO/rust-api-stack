@@ -2,7 +2,8 @@
 
 use crate::{ast::*, static_hosting};
 use quote::quote;
-use syn::{Ident, LitStr, Token, Type, parse::Parse};
+use ras_access_codegen::{AccessRules, Declarations, GuardOptions, Inputs, Operation};
+use syn::{Ident, LitStr, Token, Type, ext::IdentExt, parse::Parse};
 
 const DOC_COMMENT_EXPECTED: &str = "Expected doc comment in the form `/// ...`";
 
@@ -67,6 +68,7 @@ impl Parse for ServiceDefinition {
         let mut require_json_content_type = true;
         let mut docs_require_auth = false;
         let mut serve_docs_flag = None;
+        let mut declarations = Declarations::default();
 
         while content.peek(Ident) {
             let field_name = content.fork().parse::<Ident>()?;
@@ -131,10 +133,15 @@ impl Parse for ServiceDefinition {
             } else if field_name == "endpoints" {
                 break; // Start parsing endpoints
             } else {
-                return Err(syn::Error::new(
-                    field_name.span(),
-                    format!("Unknown field: {}", field_name),
-                ));
+                let _ = content.parse::<Ident>()?;
+                let _ = content.parse::<Token![:]>()?;
+                if !declarations.parse_field(&field_name, &content)? {
+                    return Err(syn::Error::new(
+                        field_name.span(),
+                        format!("Unknown field: {}", field_name),
+                    ));
+                }
+                let _ = content.parse::<Token![,]>()?;
             }
         }
 
@@ -167,6 +174,20 @@ impl Parse for ServiceDefinition {
             }
         }
 
+        let access = AccessRules::new(
+            &service_name,
+            declarations,
+            endpoints.iter().map(|endpoint| Operation {
+                name: &endpoint.handler_name,
+                inputs: Inputs::Parameters(
+                    (endpoint.path_params.iter().map(|param| &param.name))
+                        .chain(endpoint.query_params.iter().map(|param| &param.name))
+                        .collect(),
+                ),
+                guard: endpoint.guard(),
+            }),
+        )?;
+
         Ok(ServiceDefinition {
             service_name,
             base_path,
@@ -176,6 +197,7 @@ impl Parse for ServiceDefinition {
             feature_gated,
             require_json_content_type,
             docs_require_auth,
+            access,
             endpoints,
         })
     }
@@ -221,6 +243,20 @@ fn parse_endpoint_path(
         path_params,
         handler_name_parts,
     ))
+}
+
+/// Refuses two parameters of one name. The access check would look at the first of them, and the
+/// handler could use the other.
+fn check_parameter_names(path: &[PathParam], query: &[QueryParam]) -> syn::Result<()> {
+    let mut seen = std::collections::HashSet::new();
+    let mut names = (path.iter().map(|param| &param.name)).chain(query.iter().map(|p| &p.name));
+    match names.find(|name| !seen.insert(name.unraw())) {
+        Some(name) => Err(syn::Error::new(
+            name.span(),
+            format!("the parameter `{name}` is given more than once"),
+        )),
+        None => Ok(()),
+    }
 }
 
 fn parse_query_params(input: syn::parse::ParseStream) -> syn::Result<Vec<QueryParam>> {
@@ -383,6 +419,7 @@ impl Parse for EndpointDefinition {
         let mut body_limit = None;
         let mut with_headers = false;
         let mut with_extensions = false;
+        let mut guard_options = GuardOptions::default();
         let mut examples = Vec::new();
 
         if input.peek(syn::token::Brace) {
@@ -428,10 +465,12 @@ impl Parse for EndpointDefinition {
                             &response_type,
                         )?;
                     }
+                    _ if guard_options.parse_option(&field_name, &content)? => {}
                     _ => {
                         return Err(syn::Error::new(
                             field_name.span(),
-                            "Expected version, versions, body_limit, headers, extensions, or examples",
+                            "Expected version, versions, body_limit, headers, extensions, access, \
+                             tenant, or examples",
                         ));
                     }
                 }
@@ -442,6 +481,7 @@ impl Parse for EndpointDefinition {
             }
         }
 
+        check_parameter_names(&path_params, &query_params)?;
         Ok(EndpointDefinition {
             docs,
             method,
@@ -457,6 +497,7 @@ impl Parse for EndpointDefinition {
             body_limit,
             with_headers,
             with_extensions,
+            guard_options,
             examples,
         })
     }
@@ -523,6 +564,7 @@ impl Parse for EndpointVersionDefinition {
             }
         }
 
+        check_parameter_names(&path_params, &query_params)?;
         Ok(Self {
             version,
             path: path
@@ -884,6 +926,18 @@ mod example_diagnostics {
                 "duplicate example name `a`",
             ),
             (
+                "GET UNAUTHORIZED docs/{id: u32} ? id: u32 () -> Item",
+                "`id` is given more than once",
+            ),
+            (
+                "GET UNAUTHORIZED docs/{id: u32}/of/{id: u32}() -> Item",
+                "`id` is given more than once",
+            ),
+            (
+                "GET UNAUTHORIZED v2/items () -> Item { versions: [ v1 { path: v1/items/{id: u32}, query: [id: u32], response: Item, migration: M } ] }",
+                "`id` is given more than once",
+            ),
+            (
                 "GET UNAUTHORIZED items () -> Item { examples: [ a { error: { message: \"x\" } } ] }",
                 "needs a `status`",
             ),
@@ -931,6 +985,50 @@ mod docs_diagnostics {
             "serve_docs: false,",
         ] {
             parse(options).unwrap_or_else(|error| panic!("{options}: {error}"));
+        }
+    }
+
+    #[test]
+    fn access_is_refused_where_it_would_not_be_enforced() {
+        const RESOURCES: &str = "resources: { task(id: u32): [read] },";
+        const GET: &str = r#"GET WITH_PERMISSIONS(["user"]) tasks/{id: u32}() -> Item"#;
+        let parse = |fields: &str, options: &str| {
+            syn::parse_str::<ServiceDefinition>(&format!(
+                r#"{{ service_name: S, base_path: "/api", {fields} endpoints: [ {GET} {options} ] }}"#
+            ))
+        };
+        let checked = "{ access: task.read(id) }";
+        parse(RESOURCES, checked).expect("checked");
+        parse("", "").expect("a service without resources is unchanged");
+
+        let twice = format!("{RESOURCES} {RESOURCES}");
+        let cases = [
+            (RESOURCES, "", "does not say how access"),
+            ("", checked, "needs a `resources"),
+            (&*twice, checked, "`resources` is given more than once"),
+            (
+                RESOURCES,
+                "{ access: in_handler, access: permission_only }",
+                "`access` is given more than once",
+            ),
+            (
+                RESOURCES,
+                "{ acess: in_handler }",
+                "access, tenant, or examples",
+            ),
+            // The body is not read yet when the check runs.
+            (
+                RESOURCES,
+                "{ access: task.read(id: body) }",
+                "must come from a parameter",
+            ),
+        ];
+        for (fields, options, expected) in cases {
+            let error = parse(fields, options).expect_err(expected).to_string();
+            assert!(
+                error.contains(expected),
+                "{fields} {options}\n  gave: {error}"
+            );
         }
     }
 }

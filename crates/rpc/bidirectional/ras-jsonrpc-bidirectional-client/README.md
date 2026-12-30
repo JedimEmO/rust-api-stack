@@ -1,8 +1,11 @@
 # ras-jsonrpc-bidirectional-client
 
+> **Deprecated.** Use [`channel_service!`](../../../../documentation/src/macros/channel-service.md) for typed messages over a WebSocket.
+> It checks every message like a REST endpoint checks a request, and the handler owns the conversation.
+> This crate gets security fixes only.
+
 A WebSocket client for bidirectional JSON-RPC, for native targets and for the browser.
-It calls methods on the server, receives the server's notifications,
-and answers calls the server makes to it.
+It calls methods on the server and receives the server's notifications.
 
 The server side is
 [`ras-jsonrpc-bidirectional-server`](../ras-jsonrpc-bidirectional-server).
@@ -21,7 +24,7 @@ On native targets the default `native` feature uses `tokio-tungstenite`:
 
 ```toml
 [dependencies]
-ras-jsonrpc-bidirectional-client = "0.5"
+ras-jsonrpc-bidirectional-client = "0.6"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -29,7 +32,7 @@ In the browser the `wasm` feature uses the `web-sys` WebSocket:
 
 ```toml
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-ras-jsonrpc-bidirectional-client = { version = "0.5", default-features = false, features = ["wasm"] }
+ras-jsonrpc-bidirectional-client = { version = "0.6", default-features = false, features = ["wasm"] }
 ```
 
 ## Calling the server
@@ -74,15 +77,9 @@ The generated typed client turns it into `ClientError::Rpc`.
 `.with_auto_connect(true)` on the builder connects inside `build`.
 
 Other handlers are registered the same way:
-`on_rpc_request` answers a method the server calls on the client,
 `on_connection_event` receives `ConnectionEvent::Connected` and `Disconnected`,
 and `subscribe(topic, handler)` asks the server for broadcasts on a topic.
 The server refuses topics it has not authorized.
-
-Each call from the server runs on a task of its own,
-so a slow handler, or one that calls the server back, does not hold up incoming messages.
-At most `message_buffer_size` such calls run at once;
-the client drops any beyond that with a logged error, and the server's call times out.
 
 ## Configuration
 

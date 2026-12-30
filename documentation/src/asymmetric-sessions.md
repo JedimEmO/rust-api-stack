@@ -59,9 +59,11 @@ The validator reads the algorithm from each published key,
 and refuses a token whose header claims another one.
 That includes `alg: none`, and an HMAC token signed with the public key as its secret.
 
-The validating side has no session registry.
+By default the validating side does not know which sessions ended.
 A session ended at the issuer keeps working here until its token expires,
 so set a short `jwt_ttl` on the issuer.
+When this service can reach the issuer's session store,
+`SessionValidator::with_session_store` makes it ask there as well.
 
 ## Rotating the key
 
@@ -75,7 +77,7 @@ So publish first, sign later, and remove last:
 // The next key appears in the JWKS. The current key still signs.
 ring.publish(next_key.verification_key())?;
 
-// After the validators' refresh interval: sign with the next key.
+// After five minutes, so that every validator has fetched it: sign with the next key.
 ring.rotate(next_key);
 
 // After `jwt_ttl`, plus a minute for clock differences: drop the old key.
@@ -111,7 +113,7 @@ Asymmetric signatures come from the RustCrypto crates by default.
 The `aws-lc-rs` feature selects aws-lc-rs, and wins when both are enabled:
 
 ```toml
-ras-identity-session = { version = "0.5", default-features = false, features = ["aws-lc-rs", "axum"] }
+ras-identity-session = { version = "0.6", default-features = false, features = ["aws-lc-rs", "axum"] }
 ```
 
 Neither backend depends on `ring`.

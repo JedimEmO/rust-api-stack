@@ -1,6 +1,6 @@
-use crate::{SessionError, SessionService};
+use crate::SessionService;
 use async_trait::async_trait;
-use ras_auth_core::{AuthError, AuthFuture, AuthProvider, AuthenticatedUser};
+use ras_auth_core::{AuthFuture, AuthProvider};
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -18,20 +18,10 @@ impl JwtAuthProvider {
 impl AuthProvider for JwtAuthProvider {
     fn authenticate(&self, token: String) -> AuthFuture<'_> {
         Box::pin(async move {
-            let claims =
-                self.session_service
-                    .verify_session(&token)
-                    .await
-                    .map_err(|e| match e {
-                        SessionError::TokenExpired => AuthError::TokenExpired,
-                        _ => AuthError::InvalidToken,
-                    })?;
-
-            Ok(AuthenticatedUser {
-                user_id: claims.sub,
-                permissions: claims.permissions,
-                metadata: claims.metadata,
-            })
+            self.session_service
+                .verify_session(&token)
+                .await?
+                .try_into()
         })
     }
 }

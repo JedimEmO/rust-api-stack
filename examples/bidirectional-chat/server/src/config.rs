@@ -111,18 +111,6 @@ pub struct ChatConfig {
     /// Default room names to create on startup
     #[serde(default = "default_rooms")]
     pub default_rooms: Vec<RoomConfig>,
-
-    /// Whether to persist messages
-    #[serde(default = "default_true")]
-    pub persist_messages: bool,
-
-    /// Whether to persist room state
-    #[serde(default = "default_true")]
-    pub persist_rooms: bool,
-
-    /// Whether to persist user profiles
-    #[serde(default = "default_true")]
-    pub persist_profiles: bool,
 }
 
 /// Room configuration
@@ -338,9 +326,6 @@ impl Default for ChatConfig {
             max_room_name_length: default_max_room_name_length(),
             max_users_per_room: 0,
             default_rooms: default_rooms(),
-            persist_messages: true,
-            persist_rooms: true,
-            persist_profiles: true,
         }
     }
 }
@@ -601,9 +586,6 @@ mod tests {
                 max_room_name_length: default_max_room_name_length(),
                 max_users_per_room: 0,
                 default_rooms: default_rooms(),
-                persist_messages: true,
-                persist_rooms: true,
-                persist_profiles: true,
             },
             logging: LoggingConfig {
                 level: default_log_level(),
@@ -648,9 +630,6 @@ mod tests {
                 max_room_name_length: default_max_room_name_length(),
                 max_users_per_room: 0,
                 default_rooms: default_rooms(),
-                persist_messages: true,
-                persist_rooms: true,
-                persist_profiles: true,
             },
             logging: LoggingConfig {
                 level: default_log_level(),

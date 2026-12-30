@@ -21,6 +21,8 @@ tokio = { workspace = true, features = ["full"] }
 # Chat API client
 bidirectional-chat-api = { path = "../api", version = "0.1.0", default-features = false, features = ["client"] }
 
+ras-channel-core = { path = "../../../crates/channel/ras-channel-core", version = "0.1.0", features = ["client"] }
+
 # Error handling
 anyhow = { workspace = true }
 thiserror = { workspace = true }
@@ -41,6 +43,11 @@ jiff = { workspace = true, features = ["tz-system", "tzdb-zoneinfo"] }
 
 # Configuration
 dotenvy = { workspace = true }
+
+[dev-dependencies]
+axum = { workspace = true }
+bidirectional-chat-api = { path = "../api", version = "0.1.0", features = ["server"] }
+ras-auth-core = { path = "../../../crates/core/ras-auth-core", version = "0.4.0" }
 
 [features]
 default = []

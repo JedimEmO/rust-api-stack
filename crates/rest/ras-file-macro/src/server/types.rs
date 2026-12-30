@@ -1,6 +1,7 @@
 use crate::parser::{Endpoint, FileServiceDefinition, Operation, UploadPart, UploadPartKind};
 use proc_macro2::{Ident, TokenStream};
 use quote::{format_ident, quote};
+use ras_access_codegen::HookStyle;
 
 pub(super) fn generate_support_types(definition: &FileServiceDefinition) -> TokenStream {
     let support = definition.endpoints.iter().flat_map(|endpoint| {
@@ -128,9 +129,15 @@ pub(super) fn generate_trait_methods(
     definition: &FileServiceDefinition,
     _trait_name: &Ident,
 ) -> TokenStream {
+    let access_items = definition
+        .access
+        .trait_items(&quote! { ::ras_auth_core }, HookStyle::AsyncTrait);
     let methods = definition.endpoints.iter().map(|endpoint| {
         let path_struct = path_struct_name(&definition.service_name, endpoint);
         let handler_name = &endpoint.name;
+        let guarded = definition
+            .access
+            .handler_parameters(&quote! { ::ras_auth_core }, endpoint.guard());
 
         match &endpoint.operation {
             Operation::Upload { response_type, .. } => {
@@ -147,6 +154,7 @@ pub(super) fn generate_trait_methods(
                     async fn #begin(
                         &self,
                         ctx: &::ras_file_core::FileRequestContext<'_>,
+                        #guarded
                         path: &#path_struct,
                     ) -> ::ras_file_core::FileResult<Self::#state_type>;
 
@@ -181,6 +189,7 @@ pub(super) fn generate_trait_methods(
                     async fn #handler_name(
                         &self,
                         ctx: &::ras_file_core::FileRequestContext<'_>,
+                        #guarded
                         path: #path_struct,
                     ) -> ::ras_file_core::FileResult<::ras_file_core::DownloadResponse>;
                 }
@@ -188,7 +197,10 @@ pub(super) fn generate_trait_methods(
         }
     });
 
-    quote! { #(#methods)* }
+    quote! {
+        #access_items
+        #(#methods)*
+    }
 }
 
 pub(super) fn path_struct_name(service_name: &Ident, endpoint: &Endpoint) -> Ident {

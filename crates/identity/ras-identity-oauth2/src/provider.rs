@@ -410,9 +410,9 @@ impl IdentityProvider for OAuth2Provider {
                 binding,
             } => {
                 // For callback, we complete the flow and return the verified identity
-                self.handle_callback(&provider_id, code, state, error, error_description, binding)
-                    .await
-                    .map_err(|e| IdentityError::ProviderError(e.to_string()))
+                Ok(self
+                    .handle_callback(&provider_id, code, state, error, error_description, binding)
+                    .await?)
             }
         }
     }

@@ -1,7 +1,8 @@
 //! Criterion bench measuring generated service dispatch through the in-memory
 //! WebSocket message loop.
+#![allow(deprecated)]
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -35,14 +36,7 @@ struct EchoOut {
 pub struct Ignored;
 
 fn mock_user(user_id: &str, permissions: &[&str]) -> AuthenticatedUser {
-    AuthenticatedUser {
-        user_id: user_id.to_string(),
-        permissions: permissions
-            .iter()
-            .map(|p| (*p).to_string())
-            .collect::<HashSet<_>>(),
-        metadata: None,
-    }
+    AuthenticatedUser::new(user_id).with_permissions(permissions.iter().map(|p| (*p).to_string()))
 }
 
 jsonrpc_bidirectional_service!({

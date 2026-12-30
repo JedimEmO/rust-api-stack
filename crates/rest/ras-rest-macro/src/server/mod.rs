@@ -2,6 +2,7 @@
 
 use crate::{ast::*, static_hosting};
 use quote::quote;
+use ras_access_codegen::HookStyle;
 mod auth;
 mod handlers;
 mod request;
@@ -24,26 +25,32 @@ pub(crate) fn generate_server_code(
         let handler_name = &endpoint.handler_name;
         let response_type = &endpoint.response_type;
 
-        let mut params = Vec::new();
+        let mut context = Vec::new();
         match &endpoint.auth {
             AuthRequirement::Unauthorized => {}
             AuthRequirement::OptionalAuth => {
-                params.push(quote! { caller: ras_auth_core::Caller });
+                context.push(quote! { caller: ras_auth_core::Caller });
             }
             AuthRequirement::WithPermissions(_) => {
-                params.push(quote! { user: &ras_auth_core::AuthenticatedUser });
+                context.push(quote! { user: &ras_auth_core::AuthenticatedUser });
             }
         }
 
         // Opt-in request headers (immediately after the caller/user)
         if endpoint.with_headers {
-            params.push(quote! { headers: axum::http::HeaderMap });
+            context.push(quote! { headers: axum::http::HeaderMap });
         }
 
         // Opt-in request extensions (after the headers)
         if endpoint.with_extensions {
-            params.push(quote! { extensions: axum::http::Extensions });
+            context.push(quote! { extensions: axum::http::Extensions });
         }
+
+        let guarded = service_def
+            .access
+            .handler_parameters(&quote! { ras_auth_core }, endpoint.guard());
+
+        let mut params = Vec::new();
 
         for path_param in &endpoint.path_params {
             let param_name = &path_param.name;
@@ -62,7 +69,7 @@ pub(crate) fn generate_server_code(
         }
 
         quote! {
-            async fn #handler_name(&self, #(#params),*) -> ras_rest_core::RestResult<#response_type>;
+            async fn #handler_name(&self, #(#context,)* #guarded #(#params),*) -> ras_rest_core::RestResult<#response_type>;
         }
     });
 
@@ -79,9 +86,9 @@ pub(crate) fn generate_server_code(
             &endpoint.query_params,
         ));
         route_registrations.push(generate_canonical_route_registration(
+            service_def,
             endpoint,
             &query_struct_name,
-            service_def.require_json_content_type,
         ));
         route_idx += 1;
 
@@ -92,11 +99,10 @@ pub(crate) fn generate_server_code(
                 &version.query_params,
             ));
             route_registrations.push(generate_legacy_route_registration(
-                &service_def.service_name,
+                service_def,
                 endpoint,
                 version,
                 &query_struct_name,
-                service_def.require_json_content_type,
             ));
             route_idx += 1;
         }
@@ -134,7 +140,14 @@ pub(crate) fn generate_server_code(
         quote! {}
     };
 
+    let access_definitions = service_def.access.definitions();
+    let access_items = service_def
+        .access
+        .trait_items(&quote! { ras_auth_core }, HookStyle::AsyncTrait);
+
     quote! {
+        #access_definitions
+
         /// Maximum accepted JSON body size in bytes
         #[allow(dead_code)]
         const __RAS_BODY_LIMIT: usize = #body_limit;
@@ -143,39 +156,16 @@ pub(crate) fn generate_server_code(
         #[allow(dead_code)]
         fn __ras_authorize_error_response(error: ras_auth_core::AuthorizeError) -> axum::response::Response {
             use axum::response::IntoResponse;
-            let (status, message) = match &error {
-                ras_auth_core::AuthorizeError::MissingCredential => (
-                    axum::http::StatusCode::UNAUTHORIZED,
-                    "Missing or invalid Authorization header",
-                ),
-                ras_auth_core::AuthorizeError::CsrfValidationFailed => (
-                    axum::http::StatusCode::FORBIDDEN,
-                    "CSRF validation failed",
-                ),
-                ras_auth_core::AuthorizeError::AuthenticationFailed(_) => (
-                    axum::http::StatusCode::UNAUTHORIZED,
-                    "Authentication failed",
-                ),
-                ras_auth_core::AuthorizeError::NoAuthProvider => (
-                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                    "No auth provider configured",
-                ),
-                ras_auth_core::AuthorizeError::InsufficientPermissions(_) => (
-                    axum::http::StatusCode::FORBIDDEN,
-                    "Insufficient permissions",
-                ),
+            error.log();
+            let message = match &error {
+                ras_auth_core::AuthorizeError::MissingCredential => "Missing or invalid Authorization header",
+                ras_auth_core::AuthorizeError::CsrfValidationFailed => "CSRF validation failed",
+                ras_auth_core::AuthorizeError::AuthenticationFailed(ras_auth_core::AuthError::Internal(_)) => "Service unavailable",
+                ras_auth_core::AuthorizeError::AuthenticationFailed(_) => "Authentication failed",
+                ras_auth_core::AuthorizeError::NoAuthProvider => "No auth provider configured",
+                ras_auth_core::AuthorizeError::InsufficientPermissions(_) => "Insufficient permissions",
             };
-            // Rejections never reach the usage/duration trackers, which run
-            // only once authorization has passed; log them here so a
-            // client hammering an endpoint with a bad credential is observable.
-            // The `error` detail is logged server-side only; the client gets the
-            // generic `message`.
-            ras_rest_core::tracing::warn!(
-                status = status.as_u16(),
-                error = ?error,
-                "request rejected during authorization"
-            );
-            (status, axum::Json(serde_json::json!({ "error": message }))).into_response()
+            (error.status(), axum::Json(serde_json::json!({ "error": message }))).into_response()
         }
 
         /// Build a success response, omitting the JSON body for status codes that
@@ -225,6 +215,7 @@ pub(crate) fn generate_server_code(
         #[async_trait::async_trait]
         #[allow(private_interfaces, private_bounds)]
         pub trait #service_trait_name: Send + Sync + 'static {
+            #access_items
             #(#trait_methods)*
         }
 

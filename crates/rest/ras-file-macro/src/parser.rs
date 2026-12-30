@@ -1,3 +1,7 @@
+use ras_access_codegen::{
+    AccessRules, CallerKind, Declarations, Guard, GuardOptions, Inputs,
+    Operation as GuardedOperation,
+};
 use syn::{
     Error, Ident, LitStr, Result, Token, Type, braced,
     parse::{Parse, ParseStream},
@@ -10,6 +14,8 @@ pub struct FileServiceDefinition {
     pub base_path: LitStr,
     pub openapi: Option<OpenApiConfig>,
     pub feature_gated: bool,
+    /// The declared resources and tenancy, checked against the options of every endpoint.
+    pub access: AccessRules,
     pub endpoints: Vec<Endpoint>,
 }
 
@@ -26,6 +32,17 @@ pub struct Endpoint {
     pub name: Ident,
     pub path: LitStr,
     pub path_params: Vec<PathParam>,
+    /// How the endpoint is guarded.
+    pub guard_options: GuardOptions,
+}
+
+impl Endpoint {
+    pub fn guard(&self) -> Guard<'_> {
+        Guard {
+            caller: self.auth.caller_kind(),
+            options: &self.guard_options,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -46,6 +63,16 @@ pub enum AuthRequirement {
     /// for auth reasons; the caller is surfaced through `FileRequestContext`.
     OptionalAuth,
     WithPermissions(Vec<Vec<String>>),
+}
+
+impl AuthRequirement {
+    fn caller_kind(&self) -> CallerKind {
+        match self {
+            Self::Unauthorized => CallerKind::Unidentified,
+            Self::OptionalAuth => CallerKind::Optional,
+            Self::WithPermissions(groups) => CallerKind::with_permissions(groups),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -108,7 +135,8 @@ impl Parse for FileServiceDefinition {
         let mut base_path = None;
         let mut openapi = None;
         let mut feature_gated = false;
-        let mut endpoints = Vec::new();
+        let mut declarations = Declarations::default();
+        let mut endpoints = Vec::<Endpoint>::new();
 
         while !content.is_empty() {
             let field_name: Ident = content.parse()?;
@@ -174,6 +202,7 @@ impl Parse for FileServiceDefinition {
                         }
                     }
                 }
+                _ if declarations.parse_field(&field_name, &content)? => {}
                 _ => {
                     return Err(Error::new(
                         field_name.span(),
@@ -187,12 +216,30 @@ impl Parse for FileServiceDefinition {
             }
         }
 
+        let service_name =
+            service_name.ok_or_else(|| Error::new(input.span(), "Missing service_name"))?;
+        let access = AccessRules::new(
+            &service_name,
+            declarations,
+            endpoints.iter().map(|endpoint| GuardedOperation {
+                name: &endpoint.name,
+                inputs: Inputs::Parameters(
+                    endpoint
+                        .path_params
+                        .iter()
+                        .map(|param| &param.name)
+                        .collect(),
+                ),
+                guard: endpoint.guard(),
+            }),
+        )?;
+
         Ok(FileServiceDefinition {
-            service_name: service_name
-                .ok_or_else(|| Error::new(input.span(), "Missing service_name"))?,
+            service_name,
             base_path: base_path.ok_or_else(|| Error::new(input.span(), "Missing base_path"))?,
             openapi,
             feature_gated,
+            access,
             endpoints,
         })
     }
@@ -206,6 +253,7 @@ impl Parse for Endpoint {
         let auth = parse_auth(input)?;
         let (name, path, path_params) = parse_endpoint_path(input)?;
 
+        let mut guard_options = GuardOptions::default();
         let operation = match operation_name.as_str() {
             "UPLOAD" => {
                 if input.peek(token::Paren) {
@@ -224,6 +272,9 @@ impl Parse for Endpoint {
                 let config = input.parse::<UploadConfig>()?;
                 input.parse::<Token![->]>()?;
                 let response_type = input.parse::<Type>()?;
+                if input.peek(token::Brace) {
+                    guard_options = parse_upload_guard(input)?;
+                }
                 Operation::Upload {
                     config,
                     response_type: Box::new(response_type),
@@ -231,7 +282,7 @@ impl Parse for Endpoint {
             }
             "DOWNLOAD" => {
                 let config = if input.peek(token::Brace) {
-                    input.parse::<DownloadConfig>()?
+                    parse_download_options(input, &mut guard_options)?
                 } else {
                     DownloadConfig::default()
                 };
@@ -259,6 +310,7 @@ impl Parse for Endpoint {
             name,
             path,
             path_params,
+            guard_options,
         })
     }
 }
@@ -431,32 +483,57 @@ impl Parse for UploadPart {
     }
 }
 
-impl Parse for DownloadConfig {
-    fn parse(input: ParseStream) -> Result<Self> {
-        let content;
-        braced!(content in input);
+/// Parses the `{ access: ..., tenant: ... }` block after the response type of an upload.
+fn parse_upload_guard(input: ParseStream) -> Result<GuardOptions> {
+    let content;
+    braced!(content in input);
 
-        let mut config = DownloadConfig::default();
+    let mut options = GuardOptions::default();
+    while !content.is_empty() {
+        let key: Ident = content.parse()?;
+        content.parse::<Token![:]>()?;
+        if !options.parse_option(&key, &content)? {
+            return Err(Error::new(key.span(), "Expected access or tenant"));
+        }
+        if !content.is_empty() {
+            content.parse::<Token![,]>()?;
+        }
+    }
+    Ok(options)
+}
 
-        while !content.is_empty() {
-            let key: Ident = content.parse()?;
-            content.parse::<Token![:]>()?;
+/// Parses the options block of a download.
+fn parse_download_options(
+    input: ParseStream,
+    guard_options: &mut GuardOptions,
+) -> Result<DownloadConfig> {
+    let content;
+    braced!(content in input);
 
-            match key.to_string().as_str() {
-                "content_types" => config.content_types = parse_string_array(&content)?,
-                "ranges" => config.ranges = content.parse::<syn::LitBool>()?.value(),
-                _ => {
-                    return Err(Error::new(key.span(), "Expected content_types or ranges"));
-                }
-            }
+    let mut config = DownloadConfig::default();
 
-            if content.peek(Token![,]) {
-                content.parse::<Token![,]>()?;
+    while !content.is_empty() {
+        let key: Ident = content.parse()?;
+        content.parse::<Token![:]>()?;
+
+        match key.to_string().as_str() {
+            "content_types" => config.content_types = parse_string_array(&content)?,
+            "ranges" => config.ranges = content.parse::<syn::LitBool>()?.value(),
+            _ if guard_options.parse_option(&key, &content)? => {}
+            _ => {
+                return Err(Error::new(
+                    key.span(),
+                    "Expected content_types, ranges, access, or tenant",
+                ));
             }
         }
 
-        Ok(config)
+        if content.peek(Token![,]) {
+            content.parse::<Token![,]>()?;
+        }
     }
+
+    Ok(config)
 }
 
 fn parse_auth(input: ParseStream) -> Result<AuthRequirement> {
@@ -809,5 +886,42 @@ mod tests {
         };
         assert!(matches!(config.max_total_bytes, MaxBytes::Unlimited));
         assert!(config.reject_unknown_fields);
+    }
+
+    #[test]
+    fn access_is_refused_where_it_would_not_be_enforced() {
+        let definition = |endpoint: &str| {
+            format!(
+                r#"{{
+                    service_name: Files,
+                    base_path: "/files",
+                    resources: {{ document(id: u32): [read] }},
+                    endpoints: [{endpoint}]
+                }}"#
+            )
+        };
+        let upload = r#"UPLOAD WITH_PERMISSIONS(["user"]) up/{id: u32} multipart {
+            max_total_bytes: 9, parts: [text note { max_bytes: 9 }]
+        } -> Stored"#;
+        let download = r#"DOWNLOAD WITH_PERMISSIONS(["user"]) down/{id: u32}"#;
+        for endpoint in [upload, download] {
+            let checked = definition(&format!("{endpoint} {{ access: document.read(id) }}"));
+            syn::parse_str::<FileServiceDefinition>(&checked).expect("checked");
+            let cases = [
+                ("", "does not say how access"),
+                (
+                    "{ access: document.read(id: other) }",
+                    "must come from a parameter",
+                ),
+                ("{ access: in_handler, access: in_handler }", "access"),
+                ("{ acess: in_handler }", "access"),
+            ];
+            for (options, expected) in cases {
+                assert_parse_error_contains(
+                    &definition(&format!("{endpoint} {options}")),
+                    expected,
+                );
+            }
+        }
     }
 }

@@ -1,17 +1,17 @@
 # Bidirectional chat API
 
 The contract crate for the [bidirectional chat example](../README.md).
-It holds the WebSocket JSON-RPC contract, the REST login and registration contract,
-and the request, response and notification types that the server and the terminal client share.
+It holds the messages in a room, the REST endpoints,
+and the types that the server and the terminal client share.
 
 ## Generated APIs
 
-[src/lib.rs](src/lib.rs) declares `ChatService` with `jsonrpc_bidirectional_service!`.
-Client-to-server methods cover messages, typing indicators, rooms, profiles,
-moderator kicks and admin announcements; every one requires a permission.
-Server-to-client notifications cover new messages, users joining and leaving, typing,
-announcements, kicks and room changes.
-The [example README](../README.md#the-protocol) lists them with their permissions.
+[src/lib.rs](src/lib.rs) declares `Chat` with `channel_service!`.
+Its one channel is a room, with the messages a client sends and the `RoomEvent` the server sends.
+
+[src/rest.rs](src/rest.rs) declares `ChatApi` with `rest_service!`:
+rooms, profiles, moderator kicks and admin announcements.
+The [example README](../README.md#the-protocol) lists messages and endpoints with their permissions.
 
 [src/auth.rs](src/auth.rs) declares `ChatAuthService` with `rest_service!`:
 
@@ -24,10 +24,10 @@ and the terminal client in [../tui/README.md](../tui/README.md).
 
 ## Features
 
-Both services use `feature_gated: true`, so this crate's features choose what is generated:
+The services use `feature_gated: true`, so this crate's features choose what is generated:
 
-- `server` generates the WebSocket handler and the REST router builder.
-- `client` generates the WebSocket client and the REST client, with the default reqwest transport.
+- `server` generates the traits and the router builders.
+- `client` generates the channel client and the REST clients, with the default reqwest transport.
 - With no features, neither side is generated and the crate holds the shared types.
 
 ## Checks

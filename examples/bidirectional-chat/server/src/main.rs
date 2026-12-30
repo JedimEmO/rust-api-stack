@@ -60,7 +60,7 @@ async fn main() -> Result<()> {
     let addr = config.socket_addr();
 
     info!("Chat server listening on http://{}", addr);
-    info!("WebSocket endpoint: ws://{}/ws", addr);
+    info!("Rooms: ws://{}/rooms/<room>/live", addr);
     info!("Health check endpoint: http://{}/health", addr);
 
     let listener = tokio::net::TcpListener::bind(addr).await.map_err(|e| {

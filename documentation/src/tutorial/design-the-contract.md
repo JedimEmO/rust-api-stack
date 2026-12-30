@@ -9,7 +9,7 @@ For the team workspace, the first pass looks like this:
 | --- | --- | --- |
 | list projects, read tasks, create tasks | [`rest_service!`](../macros/rest-service.md) | conventional JSON resources, OpenAPI, browser clients |
 | upload and download task attachments | [`file_service!`](../macros/file-service.md) | streaming, multipart validation, early auth checks |
-| live task activity | [`jsonrpc_bidirectional_service!`](../macros/bidirectional-jsonrpc-service.md) | typed WebSocket notifications |
+| live task activity | [`channel_service!`](../macros/channel-service.md) | typed messages over a WebSocket |
 | command-heavy workflows | [`jsonrpc_service!`](../macros/jsonrpc-service.md) | optional alternative for RPC-style APIs |
 
 ## Name permissions early
@@ -41,6 +41,25 @@ DELETE WITH_PERMISSIONS(["admin"] | ["project:owner"]) projects/{project_id: Str
 `OPTIONAL_AUTH` is public too, but hands the handler a `Caller`,
 so it can tailor the response when a valid credential is present.
 [Auth in the API contract](../auth-in-api-contract.md) has the details.
+
+## Say which resource
+
+`project:read` lets a user read projects. It does not say which ones.
+For every operation with an ID in its path, somebody has to decide whether this caller may use that ID.
+We declare the resources those IDs name, and the server asks about them before a handler runs:
+
+```rust,ignore
+resources: {
+    /// A project, visible to its members.
+    project(project_id: String): [read, write],
+    /// A task, reached by its own ID.
+    task(task_id: String): [write],
+},
+```
+
+Each operation that needs a caller then says what it does with `access`.
+An operation that forgets does not compile.
+[Resource access](../resource-access.md) has the details.
 
 ## Keep DTOs boring
 
@@ -93,17 +112,32 @@ rest_service!({
     openapi: true,
     serve_docs: true,
     docs_path: "/docs",
+    resources: {
+        /// A project, visible to its members.
+        project(project_id: String): [read, write],
+        /// A task, reached by its own ID.
+        task(task_id: String): [write],
+    },
     endpoints: [
-        GET WITH_PERMISSIONS(["project:read"]) projects() -> ProjectsResponse,
-        GET WITH_PERMISSIONS(["project:read"]) projects/{project_id: String}/tasks() -> TasksResponse,
-        POST WITH_PERMISSIONS(["task:write"]) projects/{project_id: String}/tasks(CreateTaskRequest) -> Task,
-        PATCH WITH_PERMISSIONS(["task:write"]) tasks/{task_id: String}(UpdateTaskRequest) -> Task,
+        GET WITH_PERMISSIONS(["project:read"]) projects() -> ProjectsResponse {
+            access: in_handler,
+        },
+        GET WITH_PERMISSIONS(["project:read"]) projects/{project_id: String}/tasks() -> TasksResponse {
+            access: project.read(project_id),
+        },
+        POST WITH_PERMISSIONS(["task:write"]) projects/{project_id: String}/tasks(CreateTaskRequest) -> Task {
+            access: project.write(project_id),
+        },
+        PATCH WITH_PERMISSIONS(["task:write"]) tasks/{task_id: String}(UpdateTaskRequest) -> Task {
+            access: task.write(task_id),
+        },
     ]
 });
 ```
 
 At this point you have made the most important design decisions:
-operation names, path parameters, request and response types, and auth requirements.
+operation names, path parameters, request and response types, auth requirements,
+and which resource each operation is about.
 The server implementation can change later without changing this contract.
 
 ## Show a request that works
@@ -114,6 +148,7 @@ Add examples to the operations people will try first:
 
 ```rust,ignore
 POST WITH_PERMISSIONS(["task:write"]) projects/{project_id: String}/tasks(CreateTaskRequest) -> Task {
+    access: project.write(project_id),
     examples: [
         /// A task with a title only.
         minimal {
@@ -131,14 +166,14 @@ POST WITH_PERMISSIONS(["task:write"]) projects/{project_id: String}/tasks(Create
                 assignee_id: None,
             },
         },
-        /// The project does not exist.
+        /// The project does not exist, or the caller is not a member.
         unknown_project {
             path: { project_id: "proj-404".to_string() },
             body: CreateTaskRequest {
                 title: "Write the launch notes".to_string(),
                 assignee_id: None,
             },
-            error: { status: 404, message: "Project not found" },
+            error: { status: 404, message: "Not found" },
         },
     ],
 },

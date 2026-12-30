@@ -1,5 +1,6 @@
 //! OAuth2 error types.
 
+use ras_identity_core::IdentityError;
 use thiserror::Error;
 
 pub type OAuth2Result<T> = Result<T, OAuth2Error>;
@@ -54,7 +55,7 @@ pub enum OAuth2Error {
     UrlError(#[from] url::ParseError),
 
     #[error("Identity error: {0}")]
-    IdentityError(#[from] ras_identity_core::IdentityError),
+    IdentityError(#[from] IdentityError),
 
     #[error("PKCE verification failed")]
     PkceVerificationFailed,
@@ -80,6 +81,24 @@ pub enum OAuth2Error {
     /// The callback carried neither an authorization `code` nor an `error`.
     #[error("Invalid OAuth2 callback: missing both code and error")]
     InvalidCallback,
+}
+
+impl From<OAuth2Error> for IdentityError {
+    /// A callback that is stale, forged or denied is a refused login. Everything else means that
+    /// the login could not be checked.
+    fn from(error: OAuth2Error) -> Self {
+        match error {
+            OAuth2Error::StateNotFound
+            | OAuth2Error::InvalidState
+            | OAuth2Error::MissingAuthorizationCode
+            | OAuth2Error::ProviderDenied { .. }
+            | OAuth2Error::InvalidCallback => {
+                tracing::info!(%error, "login refused");
+                Self::InvalidCredentials
+            }
+            _ => Self::ProviderError(error.to_string()),
+        }
+    }
 }
 
 #[cfg(test)]

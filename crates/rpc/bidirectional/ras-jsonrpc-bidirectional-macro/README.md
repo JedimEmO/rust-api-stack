@@ -1,7 +1,11 @@
 # ras-jsonrpc-bidirectional-macro
 
+> **Deprecated.** Use [`channel_service!`](../../../../documentation/src/macros/channel-service.md) for typed messages over a WebSocket.
+> It checks every message like a REST endpoint checks a request, and the handler owns the conversation.
+> This crate gets security fixes only.
+
 The `jsonrpc_bidirectional_service!` macro defines a JSON-RPC API that runs over one WebSocket,
-with calls in both directions and notifications from the server.
+with notifications from the server.
 
 A request-and-response API cannot tell the client that something happened;
 the client has to ask again.
@@ -34,25 +38,22 @@ jsonrpc_bidirectional_service!({
     server_to_client: [
         message_received(MessageReceived),
     ],
-    server_to_client_calls: [
-        confirm_leave(ConfirmLeave) -> bool,
-    ]
+    server_to_client_calls: []
 });
 ```
 
 `client_to_server` lists the methods the client calls, each with an auth requirement.
 `server_to_client` lists notifications, which get no response.
-`server_to_client_calls` lists methods the server calls on the client and waits for.
-They take no auth requirement, because the server is the caller.
-All three lists are required, in this order, and may be empty.
+Leave `server_to_client_calls` empty; the syntax requires the field.
+The other two lists are required as well, in this order, and may be empty.
 
 On the server side this generates the `ChatServiceService` trait to implement,
 with one method per client call and a default-deny `authorize_subscribe` for topics,
 `ChatServiceBuilder` to turn it into an Axum-ready WebSocket service,
-and `ChatServiceClientHandle` to notify or call one connected client.
+and `ChatServiceClientHandle` to notify one connected client.
 On the client side it generates `ChatServiceClient`,
 with `list_rooms`, `send_message` and the other methods,
-and `on_message_received` and `on_confirm_leave` to register handlers.
+and `on_message_received` to register a handler.
 
 ## Installing
 
@@ -60,7 +61,7 @@ The macro belongs in a shared API crate that the server and the clients both dep
 
 ```toml
 [dependencies]
-ras-jsonrpc-bidirectional-macro = { version = "0.4", default-features = false }
+ras-jsonrpc-bidirectional-macro = { version = "0.5", default-features = false }
 ```
 
 The generated server code reaches everything it uses through `ras-jsonrpc-bidirectional-server`,
@@ -89,7 +90,6 @@ because Cargo unifies the macro's features across a workspace.
 - [`ras-jsonrpc-bidirectional-server`](../ras-jsonrpc-bidirectional-server): the Axum WebSocket server the generated code runs on.
 - [`ras-jsonrpc-bidirectional-client`](../ras-jsonrpc-bidirectional-client): the native and browser client the generated client wraps.
 - [`ras-jsonrpc-bidirectional-types`](../ras-jsonrpc-bidirectional-types): message and connection types shared by both.
-- [`examples/bidirectional-chat`](../../../../examples/bidirectional-chat): a chat server and terminal client built on this macro.
 
 This macro does not generate an OpenRPC document.
 For that, use `jsonrpc_service!` from `ras-jsonrpc-macro`, which serves JSON-RPC over HTTP.

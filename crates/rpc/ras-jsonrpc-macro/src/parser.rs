@@ -1,6 +1,7 @@
 //! JSON-RPC service syntax and diagnostics.
 
 use crate::ast::*;
+use ras_access_codegen::{AccessRules, Declarations, GuardOptions, Inputs, Operation};
 use syn::{Ident, LitStr, Token, Type, parse::Parse};
 
 const DOC_COMMENT_EXPECTED: &str = "Expected doc comment in the form `/// ...`";
@@ -60,6 +61,7 @@ impl Parse for ServiceDefinition {
         let mut body_limit = None;
         let mut docs_require_auth = false;
         let mut explorer_span = None;
+        let mut declarations = Declarations::default();
 
         while content.peek(Ident) {
             let field_name = content.fork().parse::<Ident>()?;
@@ -113,7 +115,7 @@ impl Parse for ServiceDefinition {
             } else if field_name == "docs_require_auth" {
                 let enabled = content.parse::<syn::LitBool>()?;
                 docs_require_auth = enabled.value();
-            } else {
+            } else if !declarations.parse_field(&field_name, &content)? {
                 return Err(syn::Error::new(
                     field_name.span(),
                     format!("Unknown field: {field_name}"),
@@ -152,6 +154,33 @@ impl Parse for ServiceDefinition {
             }
         }
 
+        let mut wire_names = std::collections::HashSet::new();
+        for method in &methods {
+            let versions = method
+                .versions
+                .iter()
+                .map(|version| version.wire_name.clone());
+            for name in versions.chain([crate::server::jsonrpc_method_wire_name(method)]) {
+                if wire_names.contains(&name) {
+                    return Err(syn::Error::new(
+                        method.name.span(),
+                        format!("two methods or versions have the wire name `{name}`"),
+                    ));
+                }
+                wire_names.insert(name);
+            }
+        }
+
+        let access = AccessRules::new(
+            &service_name,
+            declarations,
+            methods.iter().map(|method| Operation {
+                name: &method.name,
+                inputs: Inputs::Request,
+                guard: method.guard(),
+            }),
+        )?;
+
         Ok(ServiceDefinition {
             service_name,
             openrpc,
@@ -160,6 +189,7 @@ impl Parse for ServiceDefinition {
             require_json_content_type,
             body_limit,
             docs_require_auth,
+            access,
             methods,
         })
     }
@@ -252,6 +282,7 @@ impl Parse for MethodDefinition {
         let mut version = None;
         let mut wire_name = None;
         let mut versions = Vec::new();
+        let mut guard_options = GuardOptions::default();
         let mut examples = Vec::new();
 
         if input.peek(syn::token::Brace) {
@@ -284,10 +315,11 @@ impl Parse for MethodDefinition {
                     "examples" => {
                         examples = parse_examples(&content, &request_type)?;
                     }
+                    _ if guard_options.parse_option(&field_name, &content)? => {}
                     _ => {
                         return Err(syn::Error::new(
                             field_name.span(),
-                            "Expected version, wire, versions, or examples",
+                            "Expected version, wire, versions, access, tenant, or examples",
                         ));
                     }
                 }
@@ -307,6 +339,7 @@ impl Parse for MethodDefinition {
             version,
             wire_name,
             versions,
+            guard_options,
             examples,
         })
     }
@@ -618,6 +651,14 @@ mod example_diagnostics {
                 "duplicate example name `a`",
             ),
             (
+                "UNAUTHORIZED m(Req) -> Resp, UNAUTHORIZED m(Req) -> Resp",
+                "the wire name `m`",
+            ),
+            (
+                "UNAUTHORIZED m(Req) -> Resp, UNAUTHORIZED n(Req) -> Resp { versions: [ v1 { wire: \"m\", request: Req, response: Resp, migration: M } ] }",
+                "the wire name `m`",
+            ),
+            (
                 "UNAUTHORIZED m(Req) -> Resp { examples: [ a { params: 1, params: 2, result: 1 } ] }",
                 "`params` is given more than once",
             ),
@@ -686,6 +727,44 @@ mod explorer_diagnostics {
             "explorer: false,",
         ] {
             parse(options).unwrap_or_else(|error| panic!("{options}: {error}"));
+        }
+    }
+
+    #[test]
+    fn access_is_refused_where_it_would_not_be_enforced() {
+        const RESOURCES: &str = "resources: { task(id: u32): [read] },";
+        const GET: &str = r#"WITH_PERMISSIONS(["user"]) get(u32) -> Item"#;
+        let parse = |fields: &str, options: &str| {
+            syn::parse_str::<ServiceDefinition>(&format!(
+                r#"{{ service_name: S,  {fields} methods: [ {GET} {options} ] }}"#
+            ))
+        };
+        let checked = "{ access: task.read(id: self) }";
+        parse(RESOURCES, checked).expect("checked");
+        parse("", "").expect("a service without resources is unchanged");
+
+        let twice = format!("{RESOURCES} {RESOURCES}");
+        let cases = [
+            (RESOURCES, "", "does not say how access"),
+            ("", checked, "needs a `resources"),
+            (&*twice, checked, "`resources` is given more than once"),
+            (
+                RESOURCES,
+                "{ access: in_handler, access: permission_only }",
+                "`access` is given more than once",
+            ),
+            (
+                RESOURCES,
+                "{ acess: in_handler }",
+                "access, tenant, or examples",
+            ),
+        ];
+        for (fields, options, expected) in cases {
+            let error = parse(fields, options).expect_err(expected).to_string();
+            assert!(
+                error.contains(expected),
+                "{fields} {options}\n  gave: {error}"
+            );
         }
     }
 }

@@ -272,10 +272,12 @@ impl ConnectionManager for DefaultConnectionManager {
     }
 
     async fn add_subscription(&self, id: ConnectionId, topic: String) -> Result<()> {
-        use ras_jsonrpc_bidirectional_types::BidirectionalError;
+        use ras_jsonrpc_bidirectional_types::{BidirectionalError, tenant::client_topic};
         use std::sync::atomic::Ordering;
 
-        if topic.is_empty() || topic.len() > self.limits.max_topic_length {
+        // The limit is on the name the client chose, not on the tenant in front of it.
+        let length = client_topic(&topic).len();
+        if length == 0 || length > self.limits.max_topic_length {
             return Err(BidirectionalError::InvalidTopic(
                 "topic name length out of range".to_string(),
             ));
@@ -427,7 +429,10 @@ impl ConnectionManager for DefaultConnectionManager {
         let recipients: Vec<_> = self
             .connections
             .iter()
-            .filter(|entry| entry.value().0.has_permission(permission))
+            .filter(|entry| {
+                let info = &entry.value().0;
+                info.tenant().is_none() && info.has_permission(permission)
+            })
             .map(|entry| (*entry.key(), entry.value().1.clone()))
             .collect();
 

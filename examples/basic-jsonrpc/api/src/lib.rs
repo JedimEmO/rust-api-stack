@@ -37,7 +37,7 @@ pub enum TaskPriority {
     High,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema, Debug)]
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone)]
 pub struct CreateTaskRequest {
     pub title: String,
     pub description: String,

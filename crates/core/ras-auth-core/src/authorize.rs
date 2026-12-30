@@ -8,7 +8,7 @@ use crate::{
     AuthError, AuthProvider, AuthTransportConfig, AuthenticatedUser, Caller,
     extract_auth_credential, validate_csrf_for_credential,
 };
-use http::{Extensions, HeaderMap};
+use http::{Extensions, HeaderMap, StatusCode};
 
 /// Why [`authorize_request`] rejected a request.
 #[derive(Debug)]
@@ -23,6 +23,35 @@ pub enum AuthorizeError {
     NoAuthProvider,
     /// Authenticated, but no required permission group was satisfied
     InsufficientPermissions(AuthError),
+}
+
+impl AuthorizeError {
+    /// The HTTP status that answers this rejection.
+    ///
+    /// `503` when the provider failed with [`AuthError::Internal`]: nothing is known about the
+    /// credential then, and a `401` would make a client discard a good session.
+    pub fn status(&self) -> StatusCode {
+        match self {
+            Self::AuthenticationFailed(AuthError::Internal(_)) => StatusCode::SERVICE_UNAVAILABLE,
+            Self::MissingCredential | Self::AuthenticationFailed(_) => StatusCode::UNAUTHORIZED,
+            Self::CsrfValidationFailed | Self::InsufficientPermissions(_) => StatusCode::FORBIDDEN,
+            Self::NoAuthProvider => StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+
+    /// Logs the rejection, with the detail that the client does not get.
+    ///
+    /// A rejected caller is a warning, and a failure of the server is an error. The generated
+    /// servers call this for every rejection, because a rejected request reaches no usage or
+    /// duration tracker.
+    pub fn log(&self) {
+        let status = self.status();
+        if status.is_server_error() {
+            tracing::error!(status = status.as_u16(), error = ?self, "request could not be authorized");
+        } else {
+            tracing::warn!(status = status.as_u16(), error = ?self, "request rejected during authorization");
+        }
+    }
 }
 
 /// OR-of-AND permission check shared by all generated services.
@@ -204,7 +233,14 @@ where
         .await
     {
         Ok(user) => Caller::Authenticated(user),
-        Err(_) => Caller::Anonymous,
+        Err(error) => {
+            // The route is public, so an outage does not reject the request. It does hide who
+            // the caller is, which nothing else reports.
+            if let AuthError::Internal(_) = error {
+                AuthorizeError::AuthenticationFailed(error).log();
+            }
+            Caller::Anonymous
+        }
     }
 }
 
@@ -212,7 +248,6 @@ where
 mod tests {
     use super::*;
     use crate::AuthFuture;
-    use std::collections::HashSet;
 
     struct StaticProvider;
 
@@ -229,11 +264,7 @@ mod tests {
     }
 
     fn user(perms: &[&str]) -> AuthenticatedUser {
-        AuthenticatedUser {
-            user_id: "u".into(),
-            permissions: perms.iter().map(|p| p.to_string()).collect::<HashSet<_>>(),
-            metadata: None,
-        }
+        AuthenticatedUser::new("u").with_permissions(perms.iter().map(|p| p.to_string()))
     }
 
     fn groups(groups: &[&[&str]]) -> Vec<Vec<String>> {
@@ -408,11 +439,7 @@ mod tests {
         ) -> AuthFuture<'a> {
             Box::pin(async move {
                 match extensions.get::<Peer>() {
-                    Some(Peer(peer)) if token == "good" => Ok(AuthenticatedUser {
-                        user_id: (*peer).to_string(),
-                        permissions: HashSet::new(),
-                        metadata: None,
-                    }),
+                    Some(Peer(peer)) if token == "good" => Ok(AuthenticatedUser::new(*peer)),
                     _ => Err(AuthError::InvalidToken),
                 }
             })

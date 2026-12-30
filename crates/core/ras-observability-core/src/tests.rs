@@ -75,13 +75,7 @@ fn test_user_agent_extraction() {
 
 #[test]
 fn test_user_attributes_authenticated() {
-    let user = AuthenticatedUser {
-        user_id: "user123".to_string(),
-        permissions: vec!["read".to_string(), "write".to_string(), "admin".to_string()]
-            .into_iter()
-            .collect(),
-        metadata: None,
-    };
+    let user = AuthenticatedUser::new("user123").with_permissions(["read", "write", "admin"]);
 
     let attrs = extractors::user_attributes(Some(&user));
 
@@ -207,11 +201,7 @@ impl ServiceMetrics for MockServiceMetrics {
 #[tokio::test]
 async fn test_usage_tracker_trait() {
     let tracker = MockUsageTracker::new();
-    let user = AuthenticatedUser {
-        user_id: "test_user".to_string(),
-        permissions: vec!["read".to_string()].into_iter().collect(),
-        metadata: None,
-    };
+    let user = AuthenticatedUser::new("test_user").with_permissions(["read"]);
     let context = RequestContext::jsonrpc("testMethod".to_string());
 
     tracker

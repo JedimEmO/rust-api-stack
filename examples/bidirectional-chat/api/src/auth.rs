@@ -74,6 +74,8 @@ rest_service!({
         // Authentication endpoints
         POST UNAUTHORIZED auth/login(LoginRequest) -> LoginResponse,
         POST UNAUTHORIZED auth/register(RegisterRequest) -> RegisterResponse,
+        /// Ends the session of the token.
+        POST WITH_PERMISSIONS([]) auth/logout() -> (),
 
         // Health check endpoint
         GET UNAUTHORIZED health() -> HealthResponse,

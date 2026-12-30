@@ -10,18 +10,13 @@ use axum::http::Extensions;
 use axum_test::TestServer;
 use ras_jsonrpc_core::{AuthError, AuthFuture, AuthProvider, AuthenticatedUser, Caller};
 use serde_json::{Value, json};
-use std::collections::HashSet;
 
 /// What a transport layer knows about the connection, such as a mutual-TLS peer.
 #[derive(Clone)]
 struct Peer(&'static str);
 
 fn user(user_id: &str) -> AuthenticatedUser {
-    AuthenticatedUser {
-        user_id: user_id.to_string(),
-        permissions: HashSet::from(["admin".to_string()]),
-        metadata: None,
-    }
+    AuthenticatedUser::new(user_id).with_permissions(["admin"])
 }
 
 /// Implements `authenticate` only.
@@ -167,3 +162,50 @@ async fn provider_rejects_when_no_layer_set_the_extension() {
         .await;
     assert_eq!(response.status_code().as_u16(), 401);
 }
+
+/// An auth provider that is slow or down does not matter to a method that needs no caller.
+#[tokio::test]
+async fn an_unauthorized_method_reads_no_credential() {
+    #[derive(Clone, Default)]
+    struct Asked(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+    impl AuthProvider for Asked {
+        fn authenticate(&self, _token: String) -> AuthFuture<'_> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async { Ok(user("alice")) })
+        }
+    }
+    struct Service;
+    type Answer<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+    impl PublicRpcTrait for Service {
+        async fn ping(&self, _: ()) -> Answer<String> {
+            Ok("pong".to_string())
+        }
+        async fn whoami(&self, caller: Caller, _: ()) -> Answer<bool> {
+            Ok(caller.authenticated().is_some())
+        }
+    }
+    let asked = Asked::default();
+    let router = PublicRpcBuilder::new(Service)
+        .auth_provider(asked.clone())
+        .build()
+        .unwrap();
+    let server = TestServer::builder()
+        .mock_transport()
+        .build(router)
+        .unwrap();
+    for (method, result, times) in [("ping", json!("pong"), 0), ("whoami", json!(true), 1)] {
+        let (_, answer) = call(&server, method, "good").await;
+        assert_eq!(answer["result"], result, "{answer}");
+        let asked = asked.0.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(asked, times, "{method}");
+    }
+}
+
+ras_jsonrpc_macro::jsonrpc_service!({
+    service_name: PublicRpc,
+    openrpc: false,
+    methods: [
+        UNAUTHORIZED ping(()) -> String,
+        OPTIONAL_AUTH whoami(()) -> bool,
+    ]
+});

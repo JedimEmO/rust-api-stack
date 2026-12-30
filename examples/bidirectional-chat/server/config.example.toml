@@ -35,9 +35,6 @@ max_room_name_length = 50
 # Maximum users per room (0 = unlimited)
 max_users_per_room = 0
 # Persistence settings
-persist_messages = true
-persist_rooms = true
-persist_profiles = true
 
 # Default rooms to create on first startup
 [[chat.default_rooms]]
@@ -124,7 +121,7 @@ login_attempts_per_hour = 20
 # - CHAT__CHAT__MAX_USERS_PER_ROOM: Maximum users per room
 #
 # Logging:
-# - RUST_LOG: Log level or a full filter, such as info,ras_jsonrpc_bidirectional_server=debug
+# - RUST_LOG: Log level or a full filter, such as info,ras_channel_core=debug
 # - CHAT__LOGGING__FORMAT: Log format
 #
 # Admin users ([[admin.users]]) cannot be set from the environment; list them in this file.

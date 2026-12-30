@@ -35,6 +35,8 @@ impl AuthProvider for MyAuthProvider {
 `AuthProvider::authenticate` turns a credential into an `AuthenticatedUser`.
 The default `check_permissions` requires the user to hold every permission in a group.
 A provider may override it for its own policy.
+It sees the user and the permission names, never the resource the request is about;
+that is a separate check.
 
 ## The auth keywords
 
@@ -83,10 +85,17 @@ WITH_PERMISSIONS([])
 
 It requires a valid credential but no specific permission.
 
-The JSON-RPC, REST, file and bidirectional JSON-RPC macros accept the same syntax.
-The one exception is a bidirectional `server_to_client_calls` entry.
-The server makes that call, so there is no caller to identify or check,
-and `OPTIONAL_AUTH` and `WITH_PERMISSIONS` there are compile errors.
+All service macros accept the same syntax.
+In a `channel_service!`, the channel and every message a client sends have a requirement of their own;
+see [Who may send a message](macros/channel-service.md#who-may-send-a-message).
+
+## Permissions are not ownership
+
+`WITH_PERMISSIONS(["user"])` on `users/{user_id: String}/tasks` admits every user, for every `user_id`.
+Whether *this* user may use *this* task list is a second question,
+and a service definition can require an answer to it before the handler runs.
+[Resource access](resource-access.md) describes how.
+It can also require that a caller works inside one tenant; see [Tenancy](tenancy.md).
 
 ## What gets documented
 
@@ -97,6 +106,7 @@ Permission names go into extension fields,
 so explorer UIs and client generators can show what a call requires.
 `x-permissions` is a flat list of every permission named,
 and `x-permission-groups` keeps the real OR and AND grouping.
+`x-resource-access` names the resource and the action the server checks, when it checks one.
 
 `OPTIONAL_AUTH` operations advertise an optional security requirement.
 REST and file services emit `security: [{}, { "bearerAuth": [] }]`,

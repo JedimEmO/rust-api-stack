@@ -2,9 +2,10 @@
 
 use crate::ast::*;
 use quote::quote;
+use ras_access_codegen::{Checks, Enforcement};
 use syn::{Ident, Type};
 
-pub(super) fn jsonrpc_method_wire_name(method: &MethodDefinition) -> String {
+pub(crate) fn jsonrpc_method_wire_name(method: &MethodDefinition) -> String {
     method
         .wire_name
         .clone()
@@ -107,46 +108,39 @@ fn jsonrpc_parse_params_code(
 }
 
 pub(super) fn generate_jsonrpc_method_dispatches(
+    service_def: &ServiceDefinition,
     method: &MethodDefinition,
 ) -> Vec<proc_macro2::TokenStream> {
-    let mut dispatches = vec![generate_jsonrpc_canonical_dispatch(method)];
-    dispatches.extend(
-        method
-            .versions
-            .iter()
-            .map(|version| generate_jsonrpc_legacy_dispatch(method, version)),
-    );
-    dispatches
+    let canonical = generate_jsonrpc_canonical_dispatch(service_def, method);
+    let legacy = method
+        .versions
+        .iter()
+        .map(|version| generate_jsonrpc_legacy_dispatch(service_def, method, version));
+    std::iter::once(canonical).chain(legacy).collect()
 }
 
-fn generate_jsonrpc_canonical_dispatch(method: &MethodDefinition) -> proc_macro2::TokenStream {
-    let method_name = &method.name;
+fn generate_jsonrpc_canonical_dispatch(
+    service_def: &ServiceDefinition,
+    method: &MethodDefinition,
+) -> proc_macro2::TokenStream {
     let method_wire = jsonrpc_method_wire_name(method);
-    let request_type = &method.request_type;
-    let params_ident = quote::format_ident!("params");
-    let parse_params = jsonrpc_parse_params_code(&params_ident, request_type);
-    let (auth_check, tracker_user) = jsonrpc_auth_check_code(&method.auth);
+    let parse_params =
+        jsonrpc_parse_params_code(&quote::format_ident!("params"), &method.request_type);
+    let (tenant_check, access_check, handler_call) =
+        guarded_handler_call(service_def, method, &method_wire);
     let handler_error = handler_error_response_code(&method_wire);
 
-    let handler_call = match &method.auth {
-        AuthRequirement::Unauthorized => quote! { self.service.#method_name(#params_ident).await },
-        AuthRequirement::OptionalAuth => {
-            quote! { self.service.#method_name(caller, #params_ident).await }
-        }
-        AuthRequirement::WithPermissions(_) => {
-            quote! { self.service.#method_name(user, #params_ident).await }
-        }
-    };
-
     let body = quote! {
+        #tenant_check
         #parse_params
+        #access_check
 
         match #handler_call {
             Ok(result) => {
                 match serde_json::to_value(result) {
                     Ok(result_value) => ras_jsonrpc_types::JsonRpcResponse::success(result_value, request.id.clone()),
                     Err(e) => ras_jsonrpc_types::JsonRpcResponse::error(
-                        ras_jsonrpc_types::JsonRpcError::internal_error(e.to_string()),
+                        ras_jsonrpc_core::hidden_error_to_rpc(#method_wire, &e),
                         request.id.clone()
                     ),
                 }
@@ -155,21 +149,72 @@ fn generate_jsonrpc_canonical_dispatch(method: &MethodDefinition) -> proc_macro2
         }
     };
 
-    tracked_method_arm(&method_wire, &auth_check, &tracker_user, body)
+    tracked_method_arm(&method.auth, &method_wire, body)
 }
 
-/// Wraps a method's decoding and handler call in the usage and duration trackers.
+/// The tenant check, the access check on the canonical `params`, and the call that passes their
+/// results on.
 ///
-/// Authorization runs first and may return early; such a rejection reaches
-/// neither tracker. Everything after it runs inside an async block, so an early
-/// `return` there (bad params, a failed migration) still produces a response
-/// that the duration tracker records, with `success` false for any error.
+/// All come from here, for the current and the legacy methods, so that a handler call is never
+/// generated without the checks in front of it.
+fn guarded_handler_call(
+    service_def: &ServiceDefinition,
+    method: &MethodDefinition,
+    method_wire: &str,
+) -> (
+    proc_macro2::TokenStream,
+    proc_macro2::TokenStream,
+    proc_macro2::TokenStream,
+) {
+    let method_name = &method.name;
+    let (caller_arg, caller) = match &method.auth {
+        AuthRequirement::Unauthorized => (quote! {}, quote! {}),
+        AuthRequirement::OptionalAuth => (quote! { caller, }, quote! { &caller }),
+        AuthRequirement::WithPermissions(_) => (quote! { user, }, quote! { user }),
+    };
+    let Checks {
+        tenant,
+        access,
+        arguments,
+    } = service_def.access.enforce(
+        method.guard(),
+        Enforcement {
+            runtime: &quote! { ras_jsonrpc_core },
+            service: quote! { self.service },
+            operation: method_wire,
+            caller,
+            parameter: &|field| quote! { params.#field },
+            request: Some(quote! { params }),
+            deny: &|error| {
+                quote! {
+                    return ras_jsonrpc_types::JsonRpcResponse::error(
+                        ras_jsonrpc_core::access_error_to_rpc(&#error),
+                        request.id.clone()
+                    );
+                }
+            },
+        },
+    );
+    (
+        tenant,
+        access,
+        quote! { self.service.#method_name(#caller_arg #arguments params).await },
+    )
+}
+
+/// Wraps a method's decoding, access check and handler call in the usage and duration trackers.
+///
+/// Authentication and the permission check run first and may return early; such a
+/// rejection reaches neither tracker. Everything after it runs inside an async block,
+/// so an early `return` there (bad params, a failed migration, a denied access check)
+/// still produces a response that the duration tracker records, with `success` false
+/// for any error.
 fn tracked_method_arm(
-    method_wire: &impl quote::ToTokens,
-    auth_check: &proc_macro2::TokenStream,
-    tracker_user: &proc_macro2::TokenStream,
+    auth: &AuthRequirement,
+    method_wire: &str,
     body: proc_macro2::TokenStream,
 ) -> proc_macro2::TokenStream {
+    let (auth_check, tracker_user) = jsonrpc_auth_check_code(auth);
     quote! {
         #method_wire => {
             #auth_check
@@ -202,10 +247,10 @@ fn tracked_method_arm(
 }
 
 fn generate_jsonrpc_legacy_dispatch(
+    service_def: &ServiceDefinition,
     method: &MethodDefinition,
     version: &MethodVersionDefinition,
 ) -> proc_macro2::TokenStream {
-    let method_name = &method.name;
     let method_wire = &version.wire_name;
     let canonical_request_type = &method.request_type;
     let canonical_response_type = &method.response_type;
@@ -215,20 +260,12 @@ fn generate_jsonrpc_legacy_dispatch(
     let legacy_params_ident = quote::format_ident!("legacy_params");
     let params_ident = quote::format_ident!("params");
     let parse_params = jsonrpc_parse_params_code(&legacy_params_ident, legacy_request_type);
-    let (auth_check, tracker_user) = jsonrpc_auth_check_code(&method.auth);
+    let (tenant_check, access_check, handler_call) =
+        guarded_handler_call(service_def, method, method_wire);
     let handler_error = handler_error_response_code(method_wire);
 
-    let handler_call = match &method.auth {
-        AuthRequirement::Unauthorized => quote! { self.service.#method_name(#params_ident).await },
-        AuthRequirement::OptionalAuth => {
-            quote! { self.service.#method_name(caller, #params_ident).await }
-        }
-        AuthRequirement::WithPermissions(_) => {
-            quote! { self.service.#method_name(user, #params_ident).await }
-        }
-    };
-
     let body = quote! {
+            #tenant_check
             #parse_params
 
             let #params_ident: #canonical_request_type =
@@ -243,6 +280,8 @@ fn generate_jsonrpc_legacy_dispatch(
                     ),
                 };
 
+            #access_check
+
             match #handler_call {
                 Ok(result) => {
                     let result: #legacy_response_type =
@@ -250,7 +289,7 @@ fn generate_jsonrpc_legacy_dispatch(
                             Ok(result) => result,
                             #[allow(unreachable_code)]
                             Err(e) => return ras_jsonrpc_types::JsonRpcResponse::error(
-                                ras_jsonrpc_types::JsonRpcError::internal_error(e.to_string()),
+                                ras_jsonrpc_core::hidden_error_to_rpc(#method_wire, &e),
                                 request.id.clone()
                             ),
                         };
@@ -258,7 +297,7 @@ fn generate_jsonrpc_legacy_dispatch(
                     match serde_json::to_value(result) {
                         Ok(result_value) => ras_jsonrpc_types::JsonRpcResponse::success(result_value, request.id.clone()),
                         Err(e) => ras_jsonrpc_types::JsonRpcResponse::error(
-                            ras_jsonrpc_types::JsonRpcError::internal_error(e.to_string()),
+                            ras_jsonrpc_core::hidden_error_to_rpc(#method_wire, &e),
                             request.id.clone()
                         ),
                     }
@@ -267,23 +306,15 @@ fn generate_jsonrpc_legacy_dispatch(
             }
     };
 
-    tracked_method_arm(method_wire, &auth_check, &tracker_user, body)
+    tracked_method_arm(&method.auth, method_wire, body)
 }
 
-/// Turns a handler's `Err(e)` into a response: a returned `PublicRpcError`
-/// with an allowed code is sent as written, everything else as `-32603`.
-fn handler_error_response_code(method_wire: &impl quote::ToTokens) -> proc_macro2::TokenStream {
+/// Turns a handler's `Err(e)` into a response.
+fn handler_error_response_code(method_wire: &str) -> proc_macro2::TokenStream {
     quote! {
-        {
-            let outcome = ras_jsonrpc_types::HandlerErrorOutcome::from_handler_error(e.as_ref());
-            if let ras_jsonrpc_types::HandlerErrorOutcome::ReservedCode(code) = &outcome {
-                ras_jsonrpc_core::tracing::warn!(
-                    method = #method_wire,
-                    code = *code,
-                    "handler returned a PublicRpcError with a reserved code; sending -32603"
-                );
-            }
-            ras_jsonrpc_types::JsonRpcResponse::error(outcome.into_error(), request.id.clone())
-        }
+        ras_jsonrpc_types::JsonRpcResponse::error(
+            ras_jsonrpc_core::handler_error_to_rpc(#method_wire, e.as_ref()),
+            request.id.clone()
+        )
     }
 }

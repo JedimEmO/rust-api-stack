@@ -9,13 +9,12 @@ use quote::quote;
 use syn::Ident;
 
 pub(super) fn generate_canonical_route_registration(
+    service_def: &ServiceDefinition,
     endpoint: &EndpointDefinition,
     query_struct_name: &Ident,
-    require_json: bool,
 ) -> proc_macro2::TokenStream {
     let method_routing = endpoint.method.as_axum_method();
     let path = &endpoint.path;
-    let handler_name = &endpoint.handler_name;
     let method_str = endpoint.method.as_str();
     let AxumHandlerParts {
         extractors: axum_handler,
@@ -28,8 +27,7 @@ pub(super) fn generate_canonical_route_registration(
         method_str,
         path,
     );
-    let handler_body =
-        generate_handler_body(endpoint, handler_name, method_str, path, require_json);
+    let handler_body = generate_handler_body(service_def, endpoint);
     let permission_groups_code = rest_permission_groups_code(&endpoint.auth);
 
     quote! {
@@ -61,11 +59,10 @@ pub(super) fn generate_canonical_route_registration(
 }
 
 pub(super) fn generate_legacy_route_registration(
-    service_name: &Ident,
+    service_def: &ServiceDefinition,
     endpoint: &EndpointDefinition,
     version: &EndpointVersionDefinition,
     query_struct_name: &Ident,
-    require_json: bool,
 ) -> proc_macro2::TokenStream {
     let method_routing = endpoint.method.as_axum_method();
     let path = &version.path;
@@ -80,7 +77,7 @@ pub(super) fn generate_legacy_route_registration(
         endpoint.method.as_str(),
         path,
     );
-    let handler_body = generate_legacy_handler_body(service_name, endpoint, version, require_json);
+    let handler_body = generate_legacy_handler_body(service_def, endpoint, version);
     let permission_groups_code = rest_permission_groups_code(&endpoint.auth);
 
     quote! {

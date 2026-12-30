@@ -3,7 +3,7 @@
 use crate::{ServerError, ServerResult};
 use axum::{
     extract::ws::{WebSocket, WebSocketUpgrade as AxumWebSocketUpgrade},
-    http::{HeaderMap, StatusCode},
+    http::{Extensions, HeaderMap, StatusCode},
     response::Response,
 };
 use ras_auth_core::{AuthProvider, AuthenticatedUser};
@@ -15,12 +15,20 @@ pub struct WebSocketUpgrade {
     upgrade: AxumWebSocketUpgrade,
     /// Request headers for authentication
     headers: HeaderMap,
+    /// What the server's own layers attached to the request
+    extensions: Extensions,
 }
 
 impl WebSocketUpgrade {
     /// Create a new WebSocket upgrade from Axum extractor
-    pub fn new(upgrade: AxumWebSocketUpgrade, headers: HeaderMap) -> Self {
-        Self { upgrade, headers }
+    ///
+    /// `extensions` are those of the request; the auth provider gets them with the token.
+    pub fn new(upgrade: AxumWebSocketUpgrade, headers: HeaderMap, extensions: Extensions) -> Self {
+        Self {
+            upgrade,
+            headers,
+            extensions,
+        }
     }
 
     /// Extract authentication token from headers
@@ -33,7 +41,42 @@ impl WebSocketUpgrade {
         &self,
         auth_provider: &A,
     ) -> ServerResult<Option<AuthenticatedUser>> {
-        authenticate_headers(&self.headers, auth_provider).await
+        authenticate_headers(&self.headers, &self.extensions, auth_provider).await
+    }
+
+    /// The user to upgrade for, or the refusal to answer with.
+    ///
+    /// Without `require_auth` a bad credential connects anonymously, as public HTTP routes
+    /// ignore it; methods that need a user still refuse the anonymous connection.
+    pub async fn admit<A: AuthProvider>(
+        &self,
+        auth_provider: &A,
+        require_auth: bool,
+    ) -> Result<Option<AuthenticatedUser>, (StatusCode, String)> {
+        match self.authenticate(auth_provider).await {
+            Ok(None) if require_auth => {
+                error!("Authentication required but no valid token provided");
+                Err((
+                    StatusCode::UNAUTHORIZED,
+                    "Authentication required".to_string(),
+                ))
+            }
+            Ok(user) => Ok(user),
+            Err(e) if !require_auth => {
+                warn!(
+                    "Ignoring invalid WebSocket credential; connecting anonymously: {}",
+                    e
+                );
+                Ok(None)
+            }
+            Err(e) => {
+                // Log the real error server-side; the HTTP body gets only a
+                // generic per-class message so AuthError internals (required/has
+                // permission lists, Internal(...) strings) never leak.
+                error!("Authentication failed during WebSocket upgrade: {}", e);
+                Err((e.to_status_code(), e.client_message().to_string()))
+            }
+        }
     }
 
     /// Complete the WebSocket upgrade
@@ -57,48 +100,10 @@ impl WebSocketUpgrade {
             + Send
             + 'static,
     {
-        // Authenticate before upgrading. Without `require_auth` a bad credential
-        // connects anonymously, as public HTTP routes ignore it; methods that
-        // need a user still refuse the anonymous connection.
-        let auth_result = match self.authenticate(auth_provider).await {
-            Err(e) if !require_auth => {
-                warn!(
-                    "Ignoring invalid WebSocket credential; connecting anonymously: {}",
-                    e
-                );
-                Ok(None)
-            }
-            result => result,
-        };
-
-        match auth_result {
-            Ok(user) => {
-                // Check if authentication is required
-                if require_auth && user.is_none() {
-                    error!("Authentication required but no valid token provided");
-                    return Err((
-                        StatusCode::UNAUTHORIZED,
-                        "Authentication required".to_string(),
-                    ));
-                }
-
-                // Complete the upgrade
-                let response = self.upgrade.on_upgrade(move |socket| {
-                    Box::pin(async move {
-                        callback(socket, user).await;
-                    })
-                });
-
-                Ok(response)
-            }
-            Err(e) => {
-                // Log the real error server-side; the HTTP body gets only a
-                // generic per-class message so AuthError internals (required/has
-                // permission lists, Internal(...) strings) never leak.
-                error!("Authentication failed during WebSocket upgrade: {}", e);
-                Err((e.to_status_code(), e.client_message().to_string()))
-            }
-        }
+        let user = self.admit(auth_provider, require_auth).await?;
+        Ok(self
+            .upgrade
+            .on_upgrade(move |socket| callback(socket, user)))
     }
 
     /// Get the underlying headers
@@ -187,11 +192,12 @@ fn extract_auth_token_from_headers(headers: &HeaderMap) -> Option<String> {
 
 async fn authenticate_headers<A: AuthProvider>(
     headers: &HeaderMap,
+    extensions: &Extensions,
     auth_provider: &A,
 ) -> ServerResult<Option<AuthenticatedUser>> {
     if let Some(token) = extract_auth_token_from_headers(headers) {
         debug!("Attempting to authenticate WebSocket connection");
-        match auth_provider.authenticate(token).await {
+        match auth_provider.authenticate_request(token, extensions).await {
             Ok(user) => {
                 info!(
                     "WebSocket connection authenticated for user: {}",
@@ -275,7 +281,7 @@ fn create_metadata_from_headers(headers: &HeaderMap) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{collections::HashSet, sync::Mutex};
+    use std::sync::Mutex;
 
     use axum::http::HeaderValue;
     use ras_auth_core::{AuthError, AuthFuture};
@@ -309,11 +315,7 @@ mod tests {
     }
 
     fn test_user() -> AuthenticatedUser {
-        AuthenticatedUser {
-            user_id: "user-1".to_string(),
-            permissions: HashSet::from(["chat:read".to_string()]),
-            metadata: None,
-        }
+        AuthenticatedUser::new("user-1").with_permissions(["chat:read"])
     }
 
     #[test]
@@ -489,7 +491,7 @@ mod tests {
         headers.insert("authorization", HeaderValue::from_static("Bearer secret"));
         let provider = RecordingAuthProvider::returning(Ok(test_user()));
 
-        let user = authenticate_headers(&headers, &provider)
+        let user = authenticate_headers(&headers, &Extensions::new(), &provider)
             .await
             .expect("authentication succeeds")
             .expect("authenticated user");
@@ -502,7 +504,7 @@ mod tests {
     async fn authenticate_headers_returns_none_without_token() {
         let provider = RecordingAuthProvider::returning(Ok(test_user()));
 
-        let user = authenticate_headers(&HeaderMap::new(), &provider)
+        let user = authenticate_headers(&HeaderMap::new(), &Extensions::new(), &provider)
             .await
             .expect("missing token is allowed");
 
@@ -519,7 +521,7 @@ mod tests {
         );
         let provider = RecordingAuthProvider::returning(Err(AuthError::TokenExpired));
 
-        let error = authenticate_headers(&headers, &provider)
+        let error = authenticate_headers(&headers, &Extensions::new(), &provider)
             .await
             .expect_err("auth failure is propagated");
 

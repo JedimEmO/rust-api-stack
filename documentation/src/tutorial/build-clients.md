@@ -130,21 +130,25 @@ await uploadTasksTaskIdUpload({
 
 ## WebSocket notifications
 
-The bidirectional client registers typed notification handlers before it connects:
+The channel client has one method per channel, and each gives a connection to read from:
 
 ```rust,ignore
-let mut activity = ActivityServiceClientBuilder::new("wss://workspace.example.com/ws")
-    .with_jwt_token(token)
-    .build()
-    .await?;
+let mut client = ActivityClient::new("https://workspace.example.com");
+client.set_bearer_token(Some(token));
 
-activity.on_task_changed(|event| {
-    println!("task changed: {}", event.task_id);
-});
-
-activity.connect().await?;
-activity.subscribe_project("project-123".to_string()).await?;
+let mut activity = client.activity("project-123".to_string()).await?;
+loop {
+    match activity.recv().await {
+        Ok(ActivityEvent::TaskChanged { task_id }) => println!("task changed: {task_id}"),
+        Err(ClientError::Closed(_)) => break,
+        Err(error) => println!("ignored an event: {error}"),
+    }
+}
 ```
+
+It does not reconnect.
+After a break, open the channel again and then load the tasks over REST.
+In the other order, a change between the two steps is lost.
 
 Use the generated clients directly at the edges of the application,
 and wrap them in small domain-specific adapters if the UI needs a simpler interface.

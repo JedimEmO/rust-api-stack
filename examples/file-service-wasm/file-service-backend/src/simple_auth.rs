@@ -12,11 +12,7 @@ impl AuthProvider for SimpleAuthProvider {
                 let mut permissions = HashSet::new();
                 permissions.insert("user".to_string());
 
-                Ok(AuthenticatedUser {
-                    user_id: "testuser".to_string(),
-                    permissions,
-                    metadata: None,
-                })
+                Ok(AuthenticatedUser::new("testuser").with_permissions(permissions))
             } else {
                 Err(AuthError::InvalidToken)
             }

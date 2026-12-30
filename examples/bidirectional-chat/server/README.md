@@ -2,10 +2,10 @@
 
 The Axum server for the [bidirectional chat example](../README.md). It combines:
 
-- REST login and registration endpoints generated from `bidirectional_chat_api::auth`
+- the rooms, a channel over a WebSocket generated from `bidirectional_chat_api`
+- REST endpoints for rooms, profiles and moderation, and for login and registration
 - JWT sessions from `ras-identity-session`
 - in-memory username and password accounts from `ras-identity-local`
-- bidirectional JSON-RPC over a WebSocket at `/ws`
 - rooms, messages and profiles saved as files under the data directory
 
 ## Run
@@ -21,7 +21,7 @@ cargo run -p bidirectional-chat-server --locked
 The server listens on `127.0.0.1:3000`:
 
 - HTTP base URL: `http://127.0.0.1:3000`
-- WebSocket URL: `ws://127.0.0.1:3000/ws`
+- A room: `ws://127.0.0.1:3000/rooms/general/live`
 - Runtime data: `examples/bidirectional-chat/server/chat_data/`, which git ignores
 
 Without `CHAT_CONFIG_FILE` the server looks for `config.toml` in the current directory and otherwise uses built-in defaults.
@@ -44,7 +44,7 @@ These environment variables override the configuration file directly:
 - `HOST`, an IP address such as `0.0.0.0`, and `PORT`
 - `JWT_SECRET`, at least 32 bytes and free of placeholder words; generate one with `openssl rand -hex 32`
 - `CHAT_DATA_DIR`
-- `RUST_LOG`, a plain level such as `debug` or a filter such as `info,ras_jsonrpc_bidirectional_server=debug`
+- `RUST_LOG`, a plain level such as `debug` or a filter such as `info,ras_channel_core=debug`
 
 Other values use the `CHAT__SECTION__FIELD` form:
 
@@ -58,17 +58,20 @@ Lists, such as the `[[admin.users]]` entries, cannot be set this way; put them i
 [config.example.toml](config.example.toml) shows every section.
 Replace its `jwt_secret` and passwords for anything other than local development.
 
-With rate limiting enabled, the server enforces `messages_per_minute` on `send_message`.
+With rate limiting enabled, the server enforces `messages_per_minute` on the messages of a user, over all rooms and connections.
 It validates `connections_per_ip` and `login_attempts_per_hour` but does not enforce them;
 they are left for a proxy or the deployment to apply.
 
 ## Auth endpoints
 
-The REST endpoints are generated from the shared API crate and mounted at the root:
+These endpoints are mounted at the root:
 
 - `GET /health`
 - `POST /auth/register`
 - `POST /auth/login`
+- `POST /auth/logout`, which ends the session of the token
+
+A username has up to 32 letters, digits, dots, dashes and underscores, and a password at least 8 characters.
 
 Register a user:
 
@@ -90,13 +93,35 @@ The response holds the JWT in `token`, its expiry in `expires_at` and the user i
 The user id names the identity provider as well as the username, here `local:demo`,
 and the chat shows it as the user's name.
 
-## WebSocket authentication
+## Moderation
 
-The `/ws` endpoint requires a valid JWT. A client can send it in any of these headers:
+With the token of `moderator` or `admin` in `TOKEN`:
+
+```bash
+curl -fsS -X POST http://127.0.0.1:3000/users/local:demo/kick \
+  -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  --data '{"reason":"spam"}'
+```
+
+This closes the connections of the user. It does not end the session, so the user can come back.
+
+With the token of `admin`:
+
+```bash
+curl -fsS -X POST http://127.0.0.1:3000/announcements \
+  -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  --data '{"message":"The server restarts at noon","level":"warning"}'
+```
+
+## Opening a room
+
+The request that opens a room needs a valid JWT, in one of these headers:
 
 - `Authorization: Bearer <token>`
-- `x-auth-token: <token>`
-- `Sec-WebSocket-Protocol: ras-jsonrpc, token.<token>`, for browsers, which cannot set headers on a WebSocket
+- `Sec-WebSocket-Protocol: ras-channel, bearer.<token>`, for browsers, which cannot set headers on a WebSocket
+
+A room ID has letters, digits, spaces, dashes and underscores,
+because it names the file with the messages of the room.
 
 ## Tests
 
@@ -109,6 +134,6 @@ cargo clippy -p bidirectional-chat-server --all-targets --all-features --locked 
 
 Most tests run without a network socket:
 HTTP tests use the `axum-test` mock transport,
-and the WebSocket flow tests use the in-memory `WebSocketIo` adapter.
-One router-level test binds a local port to drive the real `/ws` endpoint.
+and the tests of the rooms use `Channel::detached`.
+Two router-level tests bind a local port and use the generated clients.
 [tests/README.md](tests/README.md) maps the coverage.

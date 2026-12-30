@@ -2,6 +2,7 @@
 //!
 //! This test focuses on ensuring the macro generates working server and client code
 //! that can be compiled and basic types are created correctly.
+#![allow(deprecated)]
 
 use ras_jsonrpc_bidirectional_macro::jsonrpc_bidirectional_service;
 use serde::{Deserialize, Serialize};

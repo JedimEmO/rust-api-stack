@@ -19,15 +19,15 @@ macro crate features:
 
 ```toml
 [dependencies]
-ras-file-macro = { version = "0.3", default-features = false }
-ras-file-core = { version = "0.2.1", optional = true }
-ras-auth-core = { version = "0.3", optional = true }
+ras-file-macro = { version = "0.4", default-features = false }
+ras-file-core = { version = "0.3.0", optional = true }
+ras-auth-core = { version = "0.4", optional = true }
 serde = { version = "1.0", features = ["derive"] }
 async-trait = { version = "0.1", optional = true }
 ras-transport-core = { version = "0.2", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-axum = { version = "0.8", optional = true }
+axum = { version = "0.8", features = ["multipart"], optional = true }
 schemars = { version = "1.2", optional = true }
 serde_json = { version = "1.0", optional = true }
 
@@ -136,12 +136,13 @@ file_service!({
 The endpoint grammar is:
 
 ```text
-UPLOAD   AUTH path/{param: Type}/segment multipart { UPLOAD_OPTIONS } -> ResponseType
+UPLOAD   AUTH path/{param: Type}/segment multipart { UPLOAD_OPTIONS } -> ResponseType { access: ... }
 DOWNLOAD AUTH path/{param: Type}/segment { DOWNLOAD_OPTIONS }
 ```
 
 Path segments are Rust identifiers, so use `profile_picture`, not `profile-picture`.
 An upload is always a `POST` and a download is always a `GET`.
+The block after an upload's response type holds only `access` and `tenant`, and is left out when neither is needed.
 A download's options block is optional,
 and a download declares no response type, because the handler returns `DownloadResponse`.
 
@@ -153,6 +154,8 @@ and a download declares no response type, because the handler returns `DownloadR
 | `base_path: "..."` | required | Path the router nests all endpoints under. |
 | `openapi: <bool>` or `openapi: { output: "..." }` | off | Emit the OpenAPI functions; `output` sets the file path. |
 | `feature_gated: <bool>` | `false` | Gate generated code on the invoking crate's `server`, `client` and `reqwest` features. |
+| `resources: { ... }` | none | Resources the server asks your service about before a handler runs; see [Resource access](../resource-access.md). |
+| `tenancy: required` | none | Limits every operation with a caller to the tenant of its session; see [Tenancy](../tenancy.md). |
 | `endpoints: [...]` | empty | The `UPLOAD` and `DOWNLOAD` endpoints. |
 
 ### Upload options
@@ -189,9 +192,11 @@ A `text` part is read into memory as a UTF-8 `String`.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `content_types: ["..."]` | empty | Content types listed in the OpenAPI document. |
-| `ranges: <bool>` | `false` | Advertise `206 Partial Content` in the OpenAPI document. |
+| `ranges: <bool>` | `false` | Set `x-ras-file.ranges` in the OpenAPI document. The 206, 304 and 412 responses are listed for every download. |
+| `access: ...` | none | How access to the resource is decided. Required on operations with a caller when the service declares `resources`; see [Resource access](../resource-access.md). |
+| `tenant: none` | none | Exempts the operation from the tenant that `tenancy` requires. One that requires a permission then refuses a session with a tenant; see [Tenancy](../tenancy.md#permissions-stay-in-their-tenant). |
 
-Both download options only describe the endpoint.
+`content_types` and `ranges` only describe the endpoint.
 The generated server does not filter responses by content type and does not parse `Range`;
 a handler that advertises ranges reads `ctx.range()` and builds the partial response itself.
 
@@ -291,6 +296,10 @@ or `_part` returns an error.
 Override it when temporary files or external reservations need cleanup.
 `_abort` is not called when `_finish` itself fails, because `_finish` owns the state by then.
 
+A client can also disconnect while your handler waits for its own storage.
+The server then drops the upload where it stands, and calls neither `_finish` nor `_abort`.
+Release what the state holds in its `Drop` implementation, as `tempfile` does for a temporary file.
+
 ## Downloads
 
 Download handlers return `DownloadResponse`:
@@ -314,6 +323,12 @@ async fn download_by_file_id(
 
 `DownloadResponse::bytes(...)` serves a body that is already in memory.
 
+A file from a user is a risk to other users when the browser *shows* it,
+because an HTML or SVG file then runs as a page of your API's origin.
+`attachment` makes the browser save the file instead, so keep it for anything a user uploaded.
+Every download also carries `X-Content-Type-Options: nosniff`, unless your handler sets that header,
+so a browser does not guess another content type than the one you send.
+
 ## Serve the router
 
 `DocumentServiceBuilder::build()` returns an `axum::Router`
@@ -325,7 +340,9 @@ let app: axum::Router = DocumentServiceBuilder::new(MyService::default())
     .build();
 ```
 
-A `WITH_PERMISSIONS` endpoint answers `500` when no auth provider is set.
+A `WITH_PERMISSIONS` endpoint needs an auth provider.
+Without one it answers `500` to every request that carries a credential.
+It answers `503` when the provider fails with `AuthError::Internal`.
 The builder also takes `auth_cookie(...)`, `auth_transport(...)` and
 `csrf_protection(...)` for cookie auth.
 
@@ -348,8 +365,8 @@ let app = DocumentServiceBuilder::new(MyService::default())
 
 `path` is the route template, such as `/download/{id}`, not the request path,
 so it is safe to use as a metric label.
-A request rejected by authentication or authorization reaches neither hook.
-Every other request reaches both, once each,
+A request whose credential or permissions are refused reaches neither hook.
+Every other request reaches both, once each, also when a tenant or resource check refuses it,
 and `success` is `false` when the response status is 4xx or 5xx,
 such as a multipart part that breaks a limit or a handler error.
 [Observability](../observability.md) shows how to feed both hooks into OpenTelemetry.
@@ -375,6 +392,12 @@ The route is never rejected for auth reasons,
 and the caller arrives through `FileRequestContext`,
 not as a separate `Caller` parameter:
 `ctx.user` is `Some(user)` for a valid credential and `None` otherwise.
+
+A permission does not say *which* file a caller may read or write.
+Declare the files as a [resource](../resource-access.md) and the server asks your service first,
+before a download starts and before any of an upload is read.
+The handler, or `<name>_begin` for an upload, receives the checked resource right after `ctx`,
+or after the tenant in a service with [`tenancy`](../tenancy.md).
 
 ## Use the generated Rust client
 

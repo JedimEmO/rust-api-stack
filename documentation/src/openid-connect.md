@@ -67,11 +67,15 @@ The provider redirects the browser to the redirect URI with `state` and `code` i
 ```rust,ignore
 use ras_identity_oidc::LoginCallback;
 
-let callback = LoginCallback::new(query.state, query.code).with_binding(binding_cookie);
+let mut callback = LoginCallback::new(query.state, query.code).with_binding(binding_cookie);
+callback.iss = query.iss;
 let login = oidc.complete_login("google", callback).await?;
 
 let account = (login.issuer.as_str(), login.subject.as_str());
 ```
+
+Pass on the `iss` parameter whenever the query string has one.
+Some providers announce that they always send it, and a login without it is then refused.
 
 Observe that the account is the issuer and the subject together.
 A subject is only unique within its issuer.
@@ -102,11 +106,14 @@ let jwt = session_service
         "state": query.state,
         "code": query.code,
         "binding": binding_cookie,
+        "iss": query.iss,
     }))
     .await?;
 ```
 
 The session's user ID is `oidc:google:<sub>`.
+The login's `context` and the provider's tokens are not returned this way;
+call `complete_login` yourself when you need them.
 
 ## Choosing the HTTP client
 

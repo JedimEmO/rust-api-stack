@@ -2,10 +2,11 @@
 
 The traits that sit between a login method and a session in the Rust API Stack.
 An `IdentityProvider` checks a login attempt and says who the user is;
-a `UserPermissions` implementation says what that user may do.
+a `UserPermissions` implementation says what that user may do,
+and a `TenantPermissions` implementation what they may do in one tenant.
 
 `ras-identity-local` (username and password) and `ras-identity-oauth2` implement `IdentityProvider`,
-and `ras-identity-session` consumes both traits to issue JWTs.
+and `ras-identity-session` consumes all three traits to issue JWTs.
 Depend on this crate directly when you write your own provider or permission source.
 
 ## Installation
@@ -31,11 +32,21 @@ pub trait IdentityProvider: Send + Sync {
 pub trait UserPermissions: Send + Sync {
     async fn get_permissions(&self, identity: &VerifiedIdentity) -> IdentityResult<Vec<String>>;
 }
+
+#[async_trait]
+pub trait TenantPermissions: Send + Sync {
+    async fn tenant_permissions(
+        &self,
+        user_id: &str,
+        tenant: &str,
+    ) -> IdentityResult<Option<Vec<String>>>;
+}
 ```
 
 `provider_id` is the name a session service uses to route a login to this provider.
 `verify` receives the provider-specific login payload as JSON,
 and returns a `VerifiedIdentity` or an `IdentityError`.
+`tenant_permissions` returns `None` when the user is not a member or the tenant does not exist.
 
 ## Verified identity
 

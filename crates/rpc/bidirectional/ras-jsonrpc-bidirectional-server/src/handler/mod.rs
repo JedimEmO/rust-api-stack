@@ -90,7 +90,7 @@ impl<H: MessageHandler> WebSocketHandler<H> {
             .expect("revalidation timer implies config");
         let user = match revalidation
             .auth_provider
-            .authenticate(revalidation.token.clone())
+            .authenticate_request(revalidation.token.clone(), &revalidation.extensions)
             .await
         {
             Ok(user) => user,
@@ -104,9 +104,32 @@ impl<H: MessageHandler> WebSocketHandler<H> {
         };
 
         let previous = self.context.get_user().await;
+        // A session in another tenant is another session, whatever the policy says. The old
+        // identity stays until the connection is closed, so `on_disconnect` runs in its tenant.
+        if previous
+            .as_ref()
+            .is_some_and(|prev| prev.tenant != user.tenant)
+        {
+            warn!(
+                "Closing connection {}: the tenant changed on re-validation",
+                self.context.id
+            );
+            return Ok(false);
+        }
+        // What the service set up for the connection belongs to the first user.
+        if previous
+            .as_ref()
+            .is_some_and(|previous| previous.user_id != user.user_id)
+        {
+            warn!(
+                "Closing connection {}: the user changed on re-validation",
+                self.context.id
+            );
+            return Ok(false);
+        }
         let permissions_changed = previous
             .as_ref()
-            .map(|prev| prev.permissions != user.permissions || prev.user_id != user.user_id)
+            .map(|prev| prev.permissions != user.permissions)
             .unwrap_or(true);
 
         // Refresh cached identity/permissions in both stores
@@ -156,6 +179,32 @@ impl<H: MessageHandler> WebSocketHandler<H> {
             return Err("topic name length out of range");
         }
         Ok(())
+    }
+
+    fn reject_subscribe(&self, reason: &str) -> ServerResult<Option<WebSocketIoMessage>> {
+        warn!(
+            "Rejected subscribe on connection {}: {}",
+            self.context.id, reason
+        );
+        let response =
+            JsonRpcResponse::error(JsonRpcError::invalid_params(reason.to_string()), None);
+        text_message(&BidirectionalMessage::Response(response)).map(Some)
+    }
+
+    /// The names under which the handler keeps the topics a client named. A topic this connection
+    /// cannot have is left out, like one that `authorize_subscribe` denies.
+    async fn scope_topics(&self, topics: Vec<String>) -> Vec<String> {
+        let mut names = Vec::with_capacity(topics.len());
+        for topic in topics {
+            match self.handler.scope_topic(topic, &self.context).await {
+                Some(name) => names.push(name),
+                None => warn!(
+                    "Refused a topic on connection {}: the session has no tenant",
+                    self.context.id
+                ),
+            }
+        }
+        names
     }
 
     /// Run the WebSocket handler loop
@@ -537,29 +586,20 @@ impl<H: MessageHandler> WebSocketHandler<H> {
         match msg {
             BidirectionalMessage::Request(request) => self.handle_jsonrpc_request(request).await,
             BidirectionalMessage::Subscribe { topics } => {
+                if let Err(reason) = self.check_subscription_limits(&topics) {
+                    return self.reject_subscribe(reason);
+                }
+                let topics = self.scope_topics(topics).await;
                 let before = self.context.get_subscriptions().await;
                 let new = topics.iter().filter(|t| !before.contains(t)).count();
                 let policy = self.context.subscription_policy();
-                let mut limit_error = self.check_subscription_limits(&topics).err().or_else(|| {
-                    (before.len() + new > policy.limits.max_topics_per_connection)
-                        .then_some("subscription limit for this connection reached")
-                });
-                if limit_error.is_none()
-                    && policy.limits.max_total_subscriptions > 0
+                if before.len() + new > policy.limits.max_topics_per_connection {
+                    return self.reject_subscribe("subscription limit for this connection reached");
+                }
+                if policy.limits.max_total_subscriptions > 0
                     && policy.accounting.total() + new > policy.limits.max_total_subscriptions
                 {
-                    limit_error = Some("global subscription limit reached");
-                }
-                if let Some(reason) = limit_error {
-                    warn!(
-                        "Rejected subscribe on connection {}: {}",
-                        self.context.id, reason
-                    );
-                    let response = JsonRpcResponse::error(
-                        JsonRpcError::invalid_params(reason.to_string()),
-                        None,
-                    );
-                    return text_message(&BidirectionalMessage::Response(response)).map(Some);
+                    return self.reject_subscribe("global subscription limit reached");
                 }
                 self.handler
                     .handle_subscribe(topics, self.context.clone())
@@ -574,6 +614,7 @@ impl<H: MessageHandler> WebSocketHandler<H> {
                     );
                     return Ok(None);
                 }
+                let topics = self.scope_topics(topics).await;
                 self.handler
                     .handle_unsubscribe(topics, self.context.clone())
                     .await?;
@@ -757,6 +798,7 @@ fn jsonrpc_error_from_server_error(error: &ServerError) -> JsonRpcError {
     let code = match error {
         ServerError::AuthenticationFailed(_) => error_codes::AUTHENTICATION_REQUIRED,
         ServerError::PermissionDenied(_) => error_codes::INSUFFICIENT_PERMISSIONS,
+        ServerError::ResourceNotFound => error_codes::RESOURCE_NOT_FOUND,
         ServerError::InvalidRequest(_) => error_codes::INVALID_REQUEST,
         ServerError::InvalidParams(_) => error_codes::INVALID_PARAMS,
         ServerError::HandlerNotFound(_) => error_codes::METHOD_NOT_FOUND,

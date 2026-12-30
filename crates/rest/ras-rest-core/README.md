@@ -42,7 +42,7 @@ with the error's status code.
 
 ```toml
 [dependencies]
-ras-rest-core = "0.2.1"
+ras-rest-core = "0.3.0"
 ```
 
 See the [`rest_service!` guide](../../../documentation/src/macros/rest-service.md)

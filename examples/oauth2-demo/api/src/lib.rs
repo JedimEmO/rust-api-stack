@@ -132,6 +132,8 @@ jsonrpc_service!({
     feature_gated: true,
     methods: [
         // Public endpoints (require authentication but no specific permissions)
+        /// Ends the session, so that its token is refused from then on.
+        WITH_PERMISSIONS([]) sign_out(()) -> (),
         WITH_PERMISSIONS([]) get_user_info(GetUserInfoRequest) -> GetUserInfoResponse,
         WITH_PERMISSIONS(["user:read"]) list_documents(ListDocumentsRequest) -> ListDocumentsResponse,
 
@@ -344,6 +346,7 @@ mod tests {
                 ),
                 ("get_user_info".to_string(), vec![]),
                 ("list_documents".to_string(), vec!["user:read".to_string()]),
+                ("sign_out".to_string(), Vec::new()),
             ])
         );
 

@@ -46,23 +46,11 @@ pub struct PersistedCatAvatar {
     pub expression: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PersistedState {
     pub rooms: HashMap<String, PersistedRoom>,
     pub messages: Vec<PersistedMessage>,
-    pub next_message_id: u64,
     pub user_profiles: HashMap<String, PersistedUserProfile>,
-}
-
-impl Default for PersistedState {
-    fn default() -> Self {
-        Self {
-            rooms: HashMap::new(),
-            messages: Vec::new(),
-            next_message_id: 1,
-            user_profiles: HashMap::new(),
-        }
-    }
 }
 
 pub struct PersistenceManager {
@@ -114,7 +102,14 @@ impl PersistenceManager {
             e
         })?;
 
-        fs::write(&self.state_file, json).await.map_err(|e| {
+        // A crash or a full disk in the middle must not destroy the state there is.
+        let unfinished = self.state_file.with_extension("json.new");
+        let written = async {
+            fs::write(&unfinished, json).await?;
+            fs::File::open(&unfinished).await?.sync_all().await?;
+            fs::rename(&unfinished, &self.state_file).await
+        };
+        written.await.map_err(|e| {
             error!(file = ?self.state_file, "Failed to write state file: {}", e);
             e
         })?;
@@ -187,6 +182,24 @@ impl PersistenceManager {
 
         debug!("Message persisted successfully");
         Ok(())
+    }
+
+    /// The highest ID of any message on disk, or 0.
+    pub async fn last_message_id(&self) -> Result<u64> {
+        let mut last = 0;
+        let mut files = fs::read_dir(&self.messages_dir).await?;
+        while let Some(file) = files.next_entry().await? {
+            let path = file.path();
+            let Some(room) = path.file_stem().and_then(|stem| stem.to_str()) else {
+                continue;
+            };
+            let messages = self.load_room_messages(room, None).await?;
+            last = messages
+                .iter()
+                .map(|message| message.id)
+                .fold(last, u64::max);
+        }
+        Ok(last)
     }
 
     #[instrument(skip(self), fields(room_id = %room_id, limit = ?limit))]
@@ -286,12 +299,10 @@ mod tests {
         };
         room.users.insert("alice".to_string());
         state.rooms.insert("general".to_string(), room);
-        state.next_message_id = 42;
 
         persistence.save_state(&state).await?;
         let loaded_state = persistence.load_state().await?;
 
-        assert_eq!(loaded_state.next_message_id, 42);
         assert!(loaded_state.rooms.contains_key("general"));
 
         // Test message persistence

@@ -28,6 +28,7 @@ jsonrpc_service!({
     openrpc: true,
     explorer: true,
     feature_gated: true,
+    resources: { note(text: String): [read] },
     methods: [
         /// Save a note.
         UNAUTHORIZED save(Note) -> Note {
@@ -38,6 +39,8 @@ jsonrpc_service!({
             ],
         },
         UNAUTHORIZED send(OnlySent) -> (),
+        WITH_PERMISSIONS([]) load(Note) -> Note { access: note.read(text) },
+        OPTIONAL_AUTH peek(String) -> Note { access: note.read(text: self) },
     ]
 });
 
@@ -47,6 +50,7 @@ rest_service!({
     openapi: true,
     serve_docs: true,
     feature_gated: true,
+    resources: { note(id: u32): [read] },
     endpoints: [
         /// Replace a note.
         PUT UNAUTHORIZED notes/{id: u32} ? tag: Option<String> (Note) -> Note {
@@ -55,6 +59,34 @@ rest_service!({
                 missing { path: { id: 404 }, body: note("a"), error: { status: 404, message: "Note not found" } },
             ],
         },
+        GET WITH_PERMISSIONS([]) notes/{id: u32}() -> Note { access: note.read(id) },
+        GET OPTIONAL_AUTH shared ? id: u32 () -> Note { access: note.read(id) },
+    ]
+});
+
+jsonrpc_service!({
+    service_name: TenantNotes,
+    openrpc: true,
+    feature_gated: true,
+    tenancy: required,
+    resources: { note(text: String): [read] },
+    methods: [
+        WITH_PERMISSIONS([]) load(Note) -> Note { access: note.read(text) },
+        WITH_PERMISSIONS([]) list(()) -> Vec<Note> { access: in_handler },
+        OPTIONAL_AUTH peek(()) -> Note { access: in_handler, tenant: none },
+    ]
+});
+
+rest_service!({
+    service_name: TenantNotesRest,
+    base_path: "/tenant",
+    openapi: true,
+    feature_gated: true,
+    tenancy: required,
+    resources: { note(id: u32): [read] },
+    endpoints: [
+        GET WITH_PERMISSIONS([]) notes/{id: u32}() -> Note { access: note.read(id) },
+        GET WITH_PERMISSIONS(["admin"]) all() -> Vec<Note> { access: permission_only, tenant: none },
     ]
 });
 

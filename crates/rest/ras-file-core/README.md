@@ -18,7 +18,7 @@ The generated server adapts HTTP requests into these types.
 
 ```toml
 [dependencies]
-ras-file-core = "0.2.1"
+ras-file-core = "0.3.0"
 ```
 
 See the [`file_service!` guide](../../../documentation/src/macros/file-service.md)

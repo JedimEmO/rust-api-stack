@@ -18,3 +18,11 @@ fn test_pkce_generation() {
     let expected_challenge = PkceChallenge::generate_code_challenge(&pkce1.code_verifier);
     assert_eq!(pkce1.code_challenge, expected_challenge);
 }
+
+#[test]
+fn debug_redacts_the_verifier() {
+    let pkce = PkceChallenge::new();
+    let debug = format!("{pkce:?}");
+    assert!(!debug.contains(&pkce.code_verifier));
+    assert!(debug.contains(&pkce.code_challenge));
+}

@@ -3,7 +3,7 @@
 pub use crate::subscriptions::SubscriptionPolicy;
 use ras_auth_core::AuthenticatedUser;
 use ras_jsonrpc_bidirectional_types::{
-    BidirectionalError, BidirectionalMessage, ConnectionId, ConnectionInfo,
+    BidirectionalError, BidirectionalMessage, ConnectionId, ConnectionInfo, tenant::client_topic,
 };
 use std::sync::Arc;
 use tokio::sync::{RwLock, mpsc, watch};
@@ -230,7 +230,9 @@ impl ConnectionContext {
     /// a topic already held.
     pub async fn subscribe(&self, topic: String) -> Result<(), BidirectionalError> {
         let limits = &self.policy.limits;
-        if topic.is_empty() || topic.len() > limits.max_topic_length {
+        // The limit is on the name the client chose, not on the tenant in front of it.
+        let length = client_topic(&topic).len();
+        if length == 0 || length > limits.max_topic_length {
             return Err(BidirectionalError::InvalidTopic(
                 "topic name length out of range".to_string(),
             ));
@@ -331,14 +333,9 @@ impl ConnectionContext {
 mod tests {
     use super::*;
     use ras_auth_core::AuthenticatedUser;
-    use std::collections::HashSet;
 
     fn user(id: &str, perms: &[&str]) -> AuthenticatedUser {
-        AuthenticatedUser {
-            user_id: id.to_string(),
-            permissions: perms.iter().map(|s| s.to_string()).collect::<HashSet<_>>(),
-            metadata: None,
-        }
+        AuthenticatedUser::new(id).with_permissions(perms.iter().map(|s| s.to_string()))
     }
 
     fn ctx() -> ConnectionContext {

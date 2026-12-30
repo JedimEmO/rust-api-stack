@@ -1,6 +1,6 @@
 [package]
 name = "ras-identity-local"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 rust-version = "1.95"
 description = "Local username/password authentication provider with Argon2 hashing"
@@ -15,7 +15,7 @@ keywords = ["auth", "password", "argon2", "login", "identity"]
 timing-tests = []
 
 [dependencies]
-ras-identity-core = { path = "../../core/ras-identity-core", version = "0.1.1" }
+ras-identity-core = { path = "../../core/ras-identity-core", version = "0.1.2" }
 
 async-trait = { workspace = true }
 argon2 = { workspace = true }
@@ -23,3 +23,4 @@ rand_core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
+tracing = { workspace = true }

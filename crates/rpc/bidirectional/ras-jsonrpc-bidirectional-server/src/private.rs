@@ -5,8 +5,10 @@
 //! any release.
 
 use crate::{ServerError, ServerResult};
+use ras_auth_core::{AccessError, AuthenticatedUser};
 use ras_jsonrpc_bidirectional_types::{
     BidirectionalError, BidirectionalMessage, ConnectionId, ConnectionManager, ServerNotification,
+    TenantConnectionManager,
 };
 use ras_jsonrpc_types::{HandlerErrorOutcome, JsonRpcRequest, JsonRpcResponse};
 use serde::{Serialize, de::DeserializeOwned};
@@ -18,6 +20,15 @@ pub use ras_auth_core;
 pub use ras_jsonrpc_bidirectional_types;
 pub use ras_jsonrpc_types;
 pub use serde_json;
+
+/// The connections that the session of `user` may reach: those of its tenant, or for a session
+/// without a tenant the others without one.
+pub fn tenant_connections<'a>(
+    manager: &'a dyn ConnectionManager,
+    user: Option<&'a AuthenticatedUser>,
+) -> TenantConnectionManager<'a> {
+    TenantConnectionManager::new(manager, user.and_then(|user| user.tenant.as_ref()))
+}
 
 /// Decode a request's params into the method's request type.
 ///
@@ -39,15 +50,23 @@ pub fn handler_response<R: Serialize>(
                 serde_json::to_value(value).map_err(|e| ServerError::Internal(e.to_string()))?;
             Ok(Some(JsonRpcResponse::success(value, id)))
         }
-        Err(error) => Err(
-            match HandlerErrorOutcome::from_handler_error(error.as_ref()) {
-                HandlerErrorOutcome::Public(error) => ServerError::Rpc(error),
-                HandlerErrorOutcome::ReservedCode(code) => ServerError::Internal(format!(
-                    "handler returned a PublicRpcError with reserved code {code}"
-                )),
-                _ => ServerError::Internal(error.to_string()),
-            },
-        ),
+        Err(error) => Err(handler_error(error)),
+    }
+}
+
+/// An [`AccessError`], as from a handler that calls an `authorize_<resource>` method with `?`,
+/// answers like the check before the handler does.
+fn handler_error(error: Box<dyn std::error::Error + Send + Sync>) -> ServerError {
+    let error = match error.downcast::<AccessError>() {
+        Ok(denied) => return (*denied).into(),
+        Err(error) => error,
+    };
+    match HandlerErrorOutcome::from_handler_error(error.as_ref()) {
+        HandlerErrorOutcome::Public(error) => ServerError::Rpc(error),
+        HandlerErrorOutcome::ReservedCode(code) => ServerError::Internal(format!(
+            "handler returned a PublicRpcError with reserved code {code}"
+        )),
+        _ => ServerError::Internal(error.to_string()),
     }
 }
 

@@ -10,10 +10,10 @@ the router builder, the Rust client and the OpenAPI document.
 
 | Endpoint | Access | Notes |
 |---|---|---|
-| `POST /api/documents/upload` | public | one `file` part, up to 100 MiB |
+| `POST /api/documents/upload` | public | one `file` part, up to 10 MiB |
 | `POST /api/documents/upload_profile_picture` | `user` permission | one `file` part, PNG, JPEG or WebP, filename required |
-| `GET /api/documents/download/{file_id}` | public | supports range requests |
-| `GET /api/documents/download_secure/{file_id}` | `user` permission | supports range requests |
+| `GET /api/documents/download/{file_id}` | public | always the whole file |
+| `GET /api/documents/download_secure/{file_id}` | `user` permission | only what the caller uploaded, always the whole file |
 
 Both uploads reject unknown parts.
 The backend is documented in [../file-service-backend/README.md](../file-service-backend/README.md)

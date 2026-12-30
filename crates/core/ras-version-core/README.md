@@ -43,8 +43,8 @@ impl VersionMigration<CreateUserV1, CreateUserV2> for CreateUserMigration {
 so a migration is a plain conversion and carries no state.
 `Error` must implement `Display`.
 When a request migration fails, the generated server rejects the call:
-REST answers `400` with the error's `Display` text as the message,
-and JSON-RPC answers with a generic invalid-params error.
+REST answers `400` and JSON-RPC an invalid-params error,
+both without the error's text, which goes to the server log.
 A failed response migration is a server error in both.
 
 You rarely depend on this crate directly.

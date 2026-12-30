@@ -33,6 +33,8 @@ pub(super) fn generate_method_infos(
             };
             let permission_groups = permission_groups_for_spec(&method.auth);
             let permission_groups_tokens = permission_groups_tokens(&permission_groups);
+            let access = service_def.access.spec_access(method.guard());
+            let tenant_required = service_def.access.requires_tenant(method.guard());
 
             let request_type = &method.request_type;
             let response_type = &method.response_type;
@@ -60,24 +62,26 @@ pub(super) fn generate_method_infos(
             };
 
             let mut infos = vec![quote! {
-                #method_info_struct_name {
-                    name: #canonical_method_name.to_string(),
-                    summary: #summary,
-                    description: #description,
-                    auth_required: #auth_required,
-                    auth_optional: #auth_optional,
-                    permissions: vec![#(#permissions.to_string()),*],
-                    permission_groups: #permission_groups_tokens,
-                    request_type_name: stringify!(#request_type).to_string(),
-                    response_type_name: stringify!(#response_type).to_string(),
-                    params_schema: #params_schema,
-                    result_schema: #generators.response::<#response_type>(),
-                    examples: vec![#(#examples),*],
-                    version: #canonical_version_tokens,
-                    canonical_version: #canonical_version_tokens,
-                    canonical_method: #canonical_method_name.to_string(),
-                }
-            }];
+                           #method_info_struct_name {
+                               name: #canonical_method_name.to_string(),
+                               summary: #summary,
+                               description: #description,
+                               auth_required: #auth_required,
+                               auth_optional: #auth_optional,
+                               permissions: vec![#(#permissions.to_string()),*],
+                               permission_groups: #permission_groups_tokens,
+                               access: #access,
+            tenant_required: #tenant_required,
+                               request_type_name: stringify!(#request_type).to_string(),
+                               response_type_name: stringify!(#response_type).to_string(),
+                               params_schema: #params_schema,
+                               result_schema: #generators.response::<#response_type>(),
+                               examples: vec![#(#examples),*],
+                               version: #canonical_version_tokens,
+                               canonical_version: #canonical_version_tokens,
+                               canonical_method: #canonical_method_name.to_string(),
+                           }
+                       }];
 
             infos.extend(method.versions.iter().map(|version| {
                 let method_name = &version.wire_name;
@@ -93,26 +97,29 @@ pub(super) fn generate_method_infos(
                 let permission_groups_tokens = permission_groups_tokens.clone();
                 let summary = summary.clone();
                 let description = description.clone();
+                let access = access.clone();
 
                 quote! {
-                    #method_info_struct_name {
-                        name: #method_name.to_string(),
-                        summary: #summary,
-                        description: #description,
-                        auth_required: #auth_required,
-                        auth_optional: #auth_optional,
-                        permissions: vec![#(#permissions.to_string()),*],
-                        permission_groups: #permission_groups_tokens,
-                        request_type_name: stringify!(#request_type).to_string(),
-                        response_type_name: stringify!(#response_type).to_string(),
-                        params_schema: #params_schema,
-                        result_schema: #generators.response::<#response_type>(),
-                        examples: Vec::new(),
-                        version: Some(#version_label.to_string()),
-                        canonical_version: Some(#canonical_version.to_string()),
-                        canonical_method: #canonical_method_name.to_string(),
-                    }
-                }
+                                   #method_info_struct_name {
+                                       name: #method_name.to_string(),
+                                       summary: #summary,
+                                       description: #description,
+                                       auth_required: #auth_required,
+                                       auth_optional: #auth_optional,
+                                       permissions: vec![#(#permissions.to_string()),*],
+                                       permission_groups: #permission_groups_tokens,
+                                       access: #access,
+                tenant_required: #tenant_required,
+                                       request_type_name: stringify!(#request_type).to_string(),
+                                       response_type_name: stringify!(#response_type).to_string(),
+                                       params_schema: #params_schema,
+                                       result_schema: #generators.response::<#response_type>(),
+                                       examples: Vec::new(),
+                                       version: Some(#version_label.to_string()),
+                                       canonical_version: Some(#canonical_version.to_string()),
+                                       canonical_method: #canonical_method_name.to_string(),
+                                   }
+                               }
             }));
 
             infos
@@ -167,11 +174,27 @@ pub(super) fn generate_methods(service: &str, components_mod: &Ident) -> TokenSt
                     extensions.insert("x-ras-params-schema".to_string(), schema.clone());
                 }
 
-                let errors = #components_mod::method_errors(
+                let mut errors = #components_mod::method_errors(
                     method.params_schema.is_some(),
                     method.auth_required,
                     &method.examples,
                 );
+                if method.tenant_required {
+                    extensions.insert("x-tenant-required".to_string(), json!(true));
+                }
+                if let Some((resource, action)) = method.access {
+                    extensions.insert(
+                        "x-resource-access".to_string(),
+                        json!({ "resource": resource, "action": action }),
+                    );
+                    if !method.auth_required {
+                        errors.push(json!({ "$ref": "#/components/errors/InsufficientPermissions" }));
+                    }
+                    errors.push(json!({
+                        "code": ras_jsonrpc_types::error_codes::RESOURCE_NOT_FOUND,
+                        "message": "Resource not found"
+                    }));
+                }
                 let method_name = method.name.clone();
                 let (pairings, error_examples) =
                     #components_mod::example_objects(shape.as_ref(), method.examples).map_err(

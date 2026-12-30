@@ -1,7 +1,7 @@
 //! Error types for WebSocket server operations
 
 use axum::http::StatusCode;
-use ras_auth_core::AuthError;
+use ras_auth_core::{AccessError, AuthError};
 use ras_jsonrpc_bidirectional_types::BidirectionalError;
 use ras_jsonrpc_types::{HandlerErrorOutcome, JsonRpcError};
 use thiserror::Error;
@@ -59,6 +59,11 @@ pub enum ServerError {
     #[error("Permission denied: {0}")]
     PermissionDenied(String),
 
+    /// A resource does not exist, or the caller may not know that it does.
+    /// Sent to the client as JSON-RPC `-32005`.
+    #[error("Resource not found")]
+    ResourceNotFound,
+
     /// An error a handler chose to send to the client, from a returned
     /// `ras_jsonrpc_types::PublicRpcError`.
     ///
@@ -66,6 +71,19 @@ pub enum ServerError {
     /// `ras_jsonrpc_types::handler_code_allowed`, and as `-32603` otherwise.
     #[error("JSON-RPC error {}: {}", .0.code, .0.message)]
     Rpc(JsonRpcError),
+}
+
+/// The answer to a denied access check: [`ServerError::ResourceNotFound`],
+/// [`ServerError::PermissionDenied`], or [`ServerError::Internal`] for a check that could not
+/// be made and for any outcome this crate does not know.
+impl From<AccessError> for ServerError {
+    fn from(error: AccessError) -> Self {
+        match error {
+            AccessError::NotFound => Self::ResourceNotFound,
+            AccessError::Forbidden => Self::PermissionDenied(error.to_string()),
+            error => Self::Internal(error.to_string()),
+        }
+    }
 }
 
 impl ServerError {
@@ -80,6 +98,7 @@ impl ServerError {
             ServerError::AuthenticationFailed(_) => "Authentication failed",
             ServerError::PermissionDenied(_) => "Insufficient permissions",
             ServerError::ConnectionNotFound(_) => "Connection not found",
+            ServerError::ResourceNotFound => "Resource not found",
             ServerError::InvalidRequest(_) => "Invalid request",
             ServerError::InvalidParams(_) => "Invalid params",
             ServerError::HandlerNotFound(_) => "Method not found",
@@ -98,7 +117,9 @@ impl ServerError {
         match self {
             ServerError::AuthenticationFailed(_) => StatusCode::UNAUTHORIZED,
             ServerError::PermissionDenied(_) => StatusCode::FORBIDDEN,
-            ServerError::ConnectionNotFound(_) => StatusCode::NOT_FOUND,
+            ServerError::ConnectionNotFound(_) | ServerError::ResourceNotFound => {
+                StatusCode::NOT_FOUND
+            }
             ServerError::InvalidRequest(_) | ServerError::InvalidParams(_) => {
                 StatusCode::BAD_REQUEST
             }
@@ -196,6 +217,21 @@ mod tests {
                 .to_string()
                 .starts_with("WebSocket upgrade failed:")
         );
+    }
+
+    #[test]
+    fn access_errors_keep_the_cause_on_the_server() {
+        assert!(matches!(
+            ServerError::from(AccessError::NotFound),
+            ServerError::ResourceNotFound
+        ));
+        assert!(matches!(
+            ServerError::from(AccessError::Forbidden),
+            ServerError::PermissionDenied(_)
+        ));
+        let failed = ServerError::from(AccessError::internal("password=hunter2"));
+        assert_eq!(failed.client_message(), "Internal error");
+        assert!(failed.to_string().contains("hunter2"));
     }
 
     #[test]

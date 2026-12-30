@@ -98,28 +98,24 @@ impl AuthProvider for MockAuthProvider {
                 permissions.insert("users:read".to_string());
                 permissions.insert("users:list".to_string());
 
-                Ok(AuthenticatedUser {
-                    user_id: "user123".to_string(),
-                    permissions,
-                    metadata: Some(serde_json::json!({
+                Ok(AuthenticatedUser::new("user123")
+                    .with_permissions(permissions)
+                    .with_metadata(serde_json::json!({
                         "username": "demo_user",
                         "email": "demo@example.com"
-                    })),
-                })
+                    })))
             } else if token == "admin-token" {
                 let mut permissions = HashSet::new();
                 permissions.insert("users:read".to_string());
                 permissions.insert("users:list".to_string());
                 permissions.insert("admin".to_string());
 
-                Ok(AuthenticatedUser {
-                    user_id: "admin".to_string(),
-                    permissions,
-                    metadata: Some(serde_json::json!({
+                Ok(AuthenticatedUser::new("admin")
+                    .with_permissions(permissions)
+                    .with_metadata(serde_json::json!({
                         "username": "admin",
                         "email": "admin@example.com"
-                    })),
-                })
+                    })))
             } else {
                 Err(AuthError::InvalidToken)
             }

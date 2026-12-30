@@ -1,8 +1,7 @@
 //! Authentication, authorization and HTTP credential handling for Rust API Stack services.
 //!
 //! This crate is the contract between the generated services and your authentication
-//! logic. The REST, JSON-RPC, bidirectional JSON-RPC and file service macros generate code
-//! against it; `ras-identity-session` implements [`AuthProvider`] for JWT sessions.
+//! logic. The service macros generate code against it; `ras-identity-session` implements [`AuthProvider`] for JWT sessions.
 //! Implement [`AuthProvider`] yourself when tokens come from somewhere else.
 //!
 //! The main items:
@@ -16,6 +15,10 @@
 //!   [`AuthProvider::authenticate_request`].
 //! - [`check_permission_groups`] implements the OR-of-AND permission groups of
 //!   `WITH_PERMISSIONS([...] | [...])`.
+//! - [`AccessError`] is how a service denies access to one resource, after the permission
+//!   check has passed. [`AccessResult`] is what its `authorize_<resource>` methods return.
+//! - [`TenantId`] is the tenant of a session, and [`TenantOwned`] says which tenant a loaded
+//!   resource belongs to. Services with `tenancy: required` use both.
 //! - [`AuthTransportConfig`], [`AuthCookieConfig`] and [`CsrfConfig`] decide whether the
 //!   token arrives as a bearer header or a cookie. Cookie auth always carries a CSRF check;
 //!   the default is a double-submit cookie compared in constant time.
@@ -26,7 +29,9 @@
 //! [identity and sessions guide](https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/identity-and-sessions.md)
 //! shows how the pieces fit together.
 
+mod access;
 mod authorize;
+mod tenant;
 mod transport;
 
 use std::collections::HashSet;
@@ -36,7 +41,11 @@ use std::pin::Pin;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub use access::*;
 pub use authorize::*;
+pub use tenant::{
+    EmptyTenantId, TenantId, TenantOwned, confirm_tenant, refuse_tenant, require_tenant,
+};
 pub use transport::*;
 
 /// Maximum length of an attacker-influenced string included in a log line.
@@ -104,16 +113,78 @@ pub enum AuthError {
 }
 
 /// Represents an authenticated user with their permissions.
+///
+/// Build one with [`AuthenticatedUser::new`] and the `with_` methods. The struct is
+/// `#[non_exhaustive]`, so a later field does not break an [`AuthProvider`] that does not set it.
+/// What a provider leaves out grants nothing: no permissions, and no tenant.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AuthenticatedUser {
     /// Unique identifier for the user.
     pub user_id: String,
 
-    /// Set of permissions granted to this user.
+    /// Set of permissions granted to this user. With a `tenant`, these are the permissions the
+    /// user has in that tenant.
     pub permissions: HashSet<String>,
+
+    /// The tenant this session is limited to, or `None` for a session without one.
+    ///
+    /// Take it from the verified credential only. A service definition with `tenancy: required`
+    /// relies on it to keep requests inside one tenant.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "tenant::serde_field"
+    )]
+    pub tenant: Option<TenantId>,
+
+    /// The session the credential belongs to, when the provider keeps sessions. It is what a
+    /// sign-out ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
 
     /// Optional additional metadata about the user.
     pub metadata: Option<serde_json::Value>,
+}
+
+impl AuthenticatedUser {
+    /// A user with this ID and nothing else.
+    pub fn new(user_id: impl Into<String>) -> Self {
+        Self {
+            user_id: user_id.into(),
+            permissions: HashSet::new(),
+            tenant: None,
+            session_id: None,
+            metadata: None,
+        }
+    }
+
+    /// Sets the permissions, in place of any set before.
+    pub fn with_permissions<P: Into<String>>(
+        mut self,
+        permissions: impl IntoIterator<Item = P>,
+    ) -> Self {
+        self.permissions = permissions.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Limits the session to a tenant. Takes a [`TenantId`], or an `Option` of one.
+    pub fn with_tenant(mut self, tenant: impl Into<Option<TenantId>>) -> Self {
+        self.tenant = tenant.into();
+        self
+    }
+
+    /// Names the session the credential belongs to.
+    pub fn with_session_id(mut self, session_id: impl Into<String>) -> Self {
+        self.session_id = Some(session_id.into());
+        self
+    }
+
+    /// Attaches metadata. Takes a JSON value, or an `Option` of one.
+    pub fn with_metadata(mut self, metadata: impl Into<Option<serde_json::Value>>) -> Self {
+        self.metadata = metadata.into();
+        self
+    }
 }
 
 /// The caller of an `OPTIONAL_AUTH` route.
@@ -206,8 +277,8 @@ pub trait AuthProvider: Send + Sync + 'static {
     /// are set by the server side only; a client cannot forge them the way it can a header.
     ///
     /// `extensions` is empty when the caller has no request at hand: the plain
-    /// [`authorize_request`] and [`resolve_caller`] functions, and the session
-    /// revalidation of a WebSocket connection, which runs long after the upgrade request.
+    /// [`authorize_request`] and [`resolve_caller`] functions. When a session is checked again on
+    /// an open WebSocket connection, they are those of the request that opened it.
     fn authenticate_request<'a>(
         &'a self,
         token: String,
@@ -274,11 +345,9 @@ mod tests {
                     return Err(AuthError::InvalidToken);
                 }
 
-                Ok(AuthenticatedUser {
-                    user_id: "user-1".to_string(),
-                    permissions: HashSet::from(["widgets:read".to_string()]),
-                    metadata: Some(json!({ "tenant": "acme" })),
-                })
+                Ok(AuthenticatedUser::new("user-1")
+                    .with_permissions(["widgets:read"])
+                    .with_metadata(json!({ "tenant": "acme" })))
             })
         }
     }
@@ -294,14 +363,28 @@ mod tests {
     }
 
     fn user_with_permissions(permissions: &[&str]) -> AuthenticatedUser {
-        AuthenticatedUser {
-            user_id: "user-1".to_string(),
-            permissions: permissions
-                .iter()
-                .map(|permission| permission.to_string())
-                .collect(),
-            metadata: Some(json!({ "tenant": "acme" })),
-        }
+        AuthenticatedUser::new("user-1")
+            .with_permissions(permissions.iter().map(|permission| permission.to_string()))
+            .with_metadata(json!({ "tenant": "acme" }))
+    }
+
+    #[test]
+    fn a_new_user_is_granted_nothing_that_is_not_set() {
+        let user = AuthenticatedUser::new("alice");
+        assert_eq!(user.user_id, "alice");
+        assert!(user.permissions.is_empty());
+        assert!(user.tenant.is_none() && user.metadata.is_none());
+
+        let tenant = TenantId::new("acme").unwrap();
+        let user = user
+            .with_permissions(["read", "read", "write"])
+            .with_permissions(["read"])
+            .with_tenant(tenant.clone())
+            .with_metadata(serde_json::json!({ "plan": "free" }));
+        assert_eq!(user.permissions, HashSet::from(["read".to_string()]));
+        assert_eq!(user.tenant, Some(tenant));
+        assert!(user.metadata.is_some());
+        assert!(user.with_tenant(None).tenant.is_none());
     }
 
     #[test]

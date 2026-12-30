@@ -68,11 +68,7 @@ impl AuthProvider for TokenProvider {
                 "user-token" => HashSet::new(),
                 _ => return Err(AuthError::InvalidToken),
             };
-            Ok(AuthenticatedUser {
-                user_id: token,
-                permissions,
-                metadata: None,
-            })
+            Ok(AuthenticatedUser::new(token).with_permissions(permissions))
         })
     }
 }

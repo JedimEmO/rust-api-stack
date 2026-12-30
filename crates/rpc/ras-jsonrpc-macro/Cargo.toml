@@ -1,6 +1,6 @@
 [package]
 name = "ras-jsonrpc-macro"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Procedural macro for type-safe JSON-RPC interfaces with auth integration and OpenRPC document generation"
@@ -24,6 +24,7 @@ reqwest-no-provider = ["client", "ras-transport-core/reqwest-no-provider"]
 permissions = []
 
 [dependencies]
+ras-access-codegen = { path = "../../core/ras-access-codegen", version = "0.1.0" }
 ras-api-explorer-assets = { path = "../../specs/ras-api-explorer-assets", version = "0.1.1" }
 ras-spec-components = { path = "../../specs/ras-spec-components", version = "0.1.0" }
 syn = { workspace = true }
@@ -36,27 +37,27 @@ schemars = { workspace = true }
 
 # Server dependencies
 axum = { workspace = true, optional = true }
-ras-jsonrpc-core = { path = "../ras-jsonrpc-core", version = "0.3.1", optional = true }
+ras-jsonrpc-core = { path = "../ras-jsonrpc-core", version = "0.4.0", optional = true }
 
 # Client dependencies (only referenced by generated client code, gated by the
 # `client` feature — see `ras-rest-macro`/`ras-file-macro` for the same wiring).
 ras-transport-core = { path = "../../core/ras-transport-core", version = "0.2.1", optional = true }
 
 # Always needed for types
-ras-jsonrpc-types = { path = "../ras-jsonrpc-types", version = "0.3.0" }
+ras-jsonrpc-types = { path = "../ras-jsonrpc-types", version = "0.3.1" }
 
 [dev-dependencies]
 tokio = { workspace = true }
 ras-transport-core = { path = "../../core/ras-transport-core", version = "0.2.1", features = ["axum-test"] }
 tower = { workspace = true }
 rand = { workspace = true }
-ras-identity-session = { path = "../../identity/ras-identity-session", version = "0.5.0" }
+ras-identity-session = { path = "../../identity/ras-identity-session", version = "0.6.0" }
 futures = { workspace = true }
 # Server dependencies for tests
 axum = { workspace = true }
-ras-jsonrpc-core = { path = "../ras-jsonrpc-core", version = "0.3.1" }
-ras-auth-core = { path = "../../core/ras-auth-core", version = "0.3.1" }
-ras-permission-manifest = { path = "../../specs/ras-permission-manifest", version = "0.1.0" }
+ras-jsonrpc-core = { path = "../ras-jsonrpc-core", version = "0.4.0" }
+ras-auth-core = { path = "../../core/ras-auth-core", version = "0.4.0" }
+ras-permission-manifest = { path = "../../specs/ras-permission-manifest", version = "0.2.0" }
 ras-spec-conformance = { path = "../../specs/ras-spec-conformance" }
 anyhow = { workspace = true }
 thiserror = { workspace = true }
@@ -65,6 +66,7 @@ async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 axum-test = { workspace = true }
+tracing-subscriber = { workspace = true }
 criterion = { workspace = true, features = ["async_tokio"] }
 
 [[bench]]

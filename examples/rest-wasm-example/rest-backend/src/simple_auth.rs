@@ -13,22 +13,14 @@ impl AuthProvider for SimpleAuthProvider {
                     let mut permissions = HashSet::new();
                     permissions.insert("user".to_string());
 
-                    Ok(AuthenticatedUser {
-                        user_id: "testuser".to_string(),
-                        permissions,
-                        metadata: None,
-                    })
+                    Ok(AuthenticatedUser::new("1").with_permissions(permissions))
                 }
                 "admintoken" => {
                     let mut permissions = HashSet::new();
                     permissions.insert("admin".to_string());
                     permissions.insert("user".to_string());
 
-                    Ok(AuthenticatedUser {
-                        user_id: "admin".to_string(),
-                        permissions,
-                        metadata: None,
-                    })
+                    Ok(AuthenticatedUser::new("2").with_permissions(permissions))
                 }
                 _ => Err(AuthError::InvalidToken),
             }
@@ -49,7 +41,7 @@ mod tests {
             .await
             .expect("valid user token");
 
-        assert_eq!(user.user_id, "testuser");
+        assert_eq!(user.user_id, "1");
         assert!(user.permissions.contains("user"));
         assert!(!user.permissions.contains("admin"));
     }
@@ -63,7 +55,7 @@ mod tests {
             .await
             .expect("valid admin token");
 
-        assert_eq!(user.user_id, "admin");
+        assert_eq!(user.user_id, "2");
         assert!(user.permissions.contains("user"));
         assert!(user.permissions.contains("admin"));
     }

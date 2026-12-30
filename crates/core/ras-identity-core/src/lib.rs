@@ -25,6 +25,8 @@ pub enum IdentityError {
     #[error("Provider not found: {0}")]
     ProviderNotFound(String),
 
+    /// The provider could not tell whether the login is good, for instance because its database is
+    /// down. A login that is refused is [`InvalidCredentials`](Self::InvalidCredentials).
     #[error("Provider error: {0}")]
     ProviderError(String),
 
@@ -57,11 +59,44 @@ pub trait IdentityProvider: Send + Sync {
     fn provider_id(&self) -> &str;
 
     async fn verify(&self, auth_payload: serde_json::Value) -> IdentityResult<VerifiedIdentity>;
+
+    /// Something that changes whenever the credential of the account in `auth_payload` does, such
+    /// as the stored hash of a password. `None` when the account does not exist or may not be used.
+    ///
+    /// The session service asks before [`verify`](Self::verify), and again once the session is
+    /// recorded. It refuses the sign-in when the answers differ. So a sign-in with the old password
+    /// that is under way during a password change does not outlive the change.
+    ///
+    /// The value stays on the server and is never logged. The default suits a provider whose
+    /// credentials work once, such as an OAuth2 callback.
+    async fn credential_version(
+        &self,
+        _auth_payload: &serde_json::Value,
+    ) -> IdentityResult<Option<String>> {
+        Ok(None)
+    }
 }
 
 #[async_trait]
 pub trait UserPermissions: Send + Sync {
     async fn get_permissions(&self, identity: &VerifiedIdentity) -> IdentityResult<Vec<String>>;
+}
+
+/// What a user may do in one tenant, for a session limited to that tenant.
+///
+/// Implement it over the store that holds the memberships.
+#[async_trait]
+pub trait TenantPermissions: Send + Sync {
+    /// The permissions of `user_id` in `tenant`, or `None` when the user is not a member.
+    ///
+    /// `user_id` is the ID the application sees, such as `local:alice`. `tenant` is what the
+    /// client asked for and may name a tenant that does not exist; answer `None` for that as well.
+    /// A member without any permission is `Some` of an empty list.
+    async fn tenant_permissions(
+        &self,
+        user_id: &str,
+        tenant: &str,
+    ) -> IdentityResult<Option<Vec<String>>>;
 }
 
 /// A default implementation that returns no permissions

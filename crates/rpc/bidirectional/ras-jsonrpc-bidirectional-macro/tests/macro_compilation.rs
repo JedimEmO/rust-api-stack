@@ -1,6 +1,7 @@
 //! Macro compilation tests for bidirectional JSON-RPC
 //!
 //! Tests that the macro generates valid code for various scenarios
+#![allow(deprecated)]
 
 use ras_jsonrpc_bidirectional_macro::jsonrpc_bidirectional_service;
 use serde::{Deserialize, Serialize};

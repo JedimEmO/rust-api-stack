@@ -8,7 +8,7 @@ use bidirectional_chat_server::config::{
 use bidirectional_chat_server::{ApplicationDependencies, build_application};
 use config::{Config as FileConfig, File};
 use ras_identity_local::LocalUserProvider;
-use ras_identity_session::{JwtAlgorithm, SessionConfig};
+use ras_identity_session::SessionConfig;
 use std::sync::Arc;
 use tempfile::TempDir;
 
@@ -66,9 +66,6 @@ async fn create_test_config() -> Result<(Config, TempDir)> {
                 name: "General".to_string(),
                 description: Some("General chat room".to_string()),
             }],
-            persist_messages: true,
-            persist_rooms: true,
-            persist_profiles: true,
         },
         admin: AdminConfig {
             users: vec![AdminUser {
@@ -131,18 +128,13 @@ fn config_example_loads_with_session_compatible_secret() -> Result<()> {
 
     config.validate()?;
 
-    let session_config = SessionConfig {
-        jwt_secret: config.auth.jwt_secret,
-        jwt_ttl: std::time::Duration::from_secs(
-            u64::try_from(config.auth.jwt_ttl_seconds).unwrap_or(0),
-        ),
-        enforce_active_sessions: true,
-        algorithm: JwtAlgorithm::HS256,
-        iss: Some("bidirectional-chat".to_string()),
-        aud: Some("bidirectional-chat".to_string()),
-        require_iss_aud: true,
-        max_sessions_per_user: ras_identity_session::DEFAULT_MAX_SESSIONS_PER_USER,
-    };
+    let jwt_ttl = u64::try_from(config.auth.jwt_ttl_seconds).unwrap_or(0);
+    let session_config = SessionConfig::new(
+        config.auth.jwt_secret,
+        "bidirectional-chat",
+        "bidirectional-chat",
+    )?
+    .with_jwt_ttl(std::time::Duration::from_secs(jwt_ttl));
 
     session_config.validate()?;
 
@@ -180,13 +172,18 @@ async fn test_persistence_initialization() -> Result<()> {
 
     // Test save and load state
     let mut state = persistence.load_state().await?;
-    assert_eq!(state.next_message_id, 1);
 
-    state.next_message_id = 42;
+    let room = bidirectional_chat_server::persistence::PersistedRoom {
+        id: "general".to_string(),
+        name: "General".to_string(),
+        created_at: jiff::Timestamp::now(),
+        users: Default::default(),
+    };
+    state.rooms.insert(room.id.clone(), room);
     persistence.save_state(&state).await?;
 
     let loaded_state = persistence.load_state().await?;
-    assert_eq!(loaded_state.next_message_id, 42);
+    assert!(loaded_state.rooms.contains_key("general"));
 
     Ok(())
 }
@@ -382,14 +379,13 @@ async fn test_message_persistence() -> Result<()> {
     Ok(())
 }
 
+/// The whole application on a local port, through the generated clients that the TUI uses.
 #[tokio::test]
-async fn application_router_authenticates_websocket_and_persists_messages() -> Result<()> {
-    use bidirectional_chat_api::{
-        ChatServiceClientBuilder, JoinRoomRequest, ListRoomsRequest, SendMessageRequest,
-    };
+async fn a_room_opens_with_a_session_and_messages_are_saved() -> Result<()> {
+    use bidirectional_chat_api::{ChatClient, ChatRoomIncoming, RoomEvent};
     use bidirectional_chat_server::persistence::PersistenceManager;
+    use ras_channel_core::ClientError;
     use serde_json::json;
-    use std::time::Duration;
 
     let (config, _temp_dir) = create_test_config().await?;
     let application = build_application(
@@ -400,63 +396,163 @@ async fn application_router_authenticates_websocket_and_persists_messages() -> R
         },
     )
     .await?;
-    let manager = application.connection_manager;
     let server = axum_test::TestServer::builder()
         .http_transport()
         .build(application.router)?;
-    server
-        .post("/auth/register")
-        .json(&json!({"username": "socket-user", "password": "socket-password"}))
-        .await
-        .assert_status(axum::http::StatusCode::CREATED);
-    let login: serde_json::Value = server
-        .post("/auth/login")
-        .json(&json!({"username": "socket-user", "password": "socket-password"}))
-        .await
-        .json();
+    let account = json!({"username": "socket-user", "password": "socket-password"});
+    let registered = server.post("/auth/register").json(&account).await;
+    registered.assert_status(axum::http::StatusCode::CREATED);
+    let login: serde_json::Value = server.post("/auth/login").json(&account).await.json();
     let token = login["token"].as_str().unwrap().to_string();
 
-    // Drive the router through the generated client, the same one the TUI uses.
-    let http_url = server.server_address().expect("http transport address");
-    let ws_url = format!(
-        "ws://{}:{}/ws",
-        http_url.host_str().unwrap(),
-        http_url.port().unwrap()
-    );
-    let client = ChatServiceClientBuilder::new(ws_url)
-        .with_jwt_token(token)
-        .build()
-        .await?;
+    let mut client = ChatClient::new(server.server_address().expect("http transport").as_str());
+    let refused = client.room("general".to_string()).await;
+    assert!(matches!(
+        refused,
+        Err(ClientError::Refused { status: 401, .. })
+    ));
 
-    tokio::time::timeout(Duration::from_secs(5), async {
-        client.connect().await?;
-        client
-            .join_room(JoinRoomRequest {
-                room_name: "general".to_string(),
-            })
-            .await?;
-        client
-            .send_message(SendMessageRequest {
-                text: "persisted through application router".to_string(),
-            })
-            .await?;
-        let rooms = client.list_rooms(ListRoomsRequest {}).await?;
-        assert!(rooms.rooms.iter().any(|room| room.room_id == "general"));
-        client.disconnect().await?;
-        while manager.connection_count() != 0 {
-            tokio::task::yield_now().await;
+    client.set_bearer_token(Some(token.clone()));
+    let mut room = client.room("general".to_string()).await?;
+    assert_eq!(
+        room.recv().await?,
+        RoomEvent::Joined {
+            room_name: "General".to_string(),
+            existing_users: Vec::new(),
         }
-        anyhow::Ok(())
-    })
-    .await??;
+    );
+    room.send(ChatRoomIncoming::Say("over the router".to_string()))
+        .await?;
+    assert!(matches!(room.recv().await?, RoomEvent::Message { .. }));
+
+    let user_count = async || {
+        let rooms = server.get("/rooms").authorization_bearer(&token).await;
+        rooms.assert_status_ok();
+        rooms.json::<serde_json::Value>()["rooms"][0]["user_count"].clone()
+    };
+    assert_eq!(user_count().await, 1);
+    room.close().await;
+    while user_count().await != 0 {
+        tokio::task::yield_now().await;
+    }
 
     let messages = PersistenceManager::new(&config.chat.data_dir)
         .load_room_messages("general", None)
         .await?;
-    assert!(
-        messages
-            .iter()
-            .any(|message| message.text == "persisted through application router")
-    );
+    assert_eq!(messages[0].text, "over the router");
+    Ok(())
+}
+
+#[tokio::test]
+async fn moderation_needs_the_permission() -> Result<()> {
+    use serde_json::json;
+
+    let (config, _temp_dir) = create_test_config().await?;
+    let server = TestServer::start(config).await?.server;
+    let login = async |username: &str, password: &str| {
+        let account = json!({"username": username, "password": password});
+        let login: serde_json::Value = server.post("/auth/login").json(&account).await.json();
+        login["token"].as_str().unwrap().to_string()
+    };
+    let account = json!({"username": "someone", "password": "some-password"});
+    server.post("/auth/register").json(&account).await;
+    let someone = login("someone", "some-password").await;
+    let admin = login("admin", "admin123456").await;
+
+    let announcement = json!({"message": "hello", "level": "info"});
+    let kick = json!({"reason": "spam"});
+    for (path, body, allowed) in [
+        ("/announcements", &announcement, 200),
+        ("/users/nobody/kick", &kick, 404),
+    ] {
+        let post = async |token: &str| {
+            let response = server.post(path).authorization_bearer(token).json(body);
+            response.await.status_code().as_u16()
+        };
+        assert_eq!(post(&someone).await, 403, "{path}");
+        assert_eq!(post(&admin).await, allowed, "{path}");
+    }
+    assert_eq!(server.get("/rooms").await.status_code().as_u16(), 401);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_token_is_refused_after_signing_out() -> Result<()> {
+    use serde_json::{Value, json};
+
+    let (config, _temp_dir) = create_test_config().await?;
+    let server = TestServer::start(config).await?.server;
+    let account = json!({"username": "someone", "password": "some-password"});
+    server.post("/auth/register").json(&account).await;
+    let login: Value = server.post("/auth/login").json(&account).await.json();
+    let token = login["token"].as_str().unwrap();
+    for (path, status) in [("/rooms", 200), ("/auth/logout", 204), ("/rooms", 401)] {
+        let request = match path {
+            "/rooms" => server.get(path),
+            _ => server.post(path),
+        };
+        let response = request.authorization_bearer(token).await;
+        assert_eq!(response.status_code().as_u16(), status, "{path}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn registration_tells_what_is_wrong() -> Result<()> {
+    use serde_json::json;
+
+    let (config, _temp_dir) = create_test_config().await?;
+    let server = TestServer::start(config).await?.server;
+    let long = "x".repeat(2000);
+    for (username, password, status) in [
+        ("", "some-password", 400),
+        ("a\nb", "some-password", 400),
+        (&long[..33], "some-password", 400),
+        ("someone", "", 400),
+        ("someone", "1234567", 400),
+        ("someone", &long, 400),
+        ("someone", "some-password", 201),
+        ("someone", "some-password", 409),
+    ] {
+        let account = json!({"username": username, "password": password});
+        let response = server.post("/auth/register").json(&account).await;
+        let length = password.len();
+        assert_eq!(
+            response.status_code().as_u16(),
+            status,
+            "{username:?} {length}"
+        );
+    }
+    Ok(())
+}
+
+/// A browser asks before it sends JSON or a token from another origin.
+#[tokio::test]
+async fn every_configured_origin_is_allowed_and_no_other() -> Result<()> {
+    let (mut config, _temp_dir) = create_test_config().await?;
+    let origins = ["http://localhost:3000", "https://example.com"];
+    config.server.cors.allow_any_origin = false;
+    config.server.cors.allowed_origins = origins.map(str::to_string).to_vec();
+    let server = TestServer::start(config).await?.server;
+    for origin in [origins[0], origins[1], "https://evil.example"] {
+        let response = server
+            .method(axum::http::Method::OPTIONS, "/auth/login")
+            .add_header("origin", origin)
+            .add_header("access-control-request-method", "POST")
+            .add_header(
+                "access-control-request-headers",
+                "content-type,authorization",
+            )
+            .await;
+        let allowed = response.maybe_header("access-control-allow-origin");
+        assert_eq!(
+            allowed.is_some_and(|value| value == origin),
+            origins.contains(&origin)
+        );
+        let headers = response
+            .maybe_header("access-control-allow-headers")
+            .unwrap();
+        assert_eq!(headers, "authorization,content-type");
+    }
     Ok(())
 }

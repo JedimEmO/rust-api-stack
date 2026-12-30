@@ -94,30 +94,18 @@ impl AuthProvider for DemoAuthProvider {
                     let mut permissions = HashSet::new();
                     permissions.insert("admin.read".to_string());
                     permissions.insert("admin.write".to_string());
-                    Ok(AuthenticatedUser {
-                        user_id: "admin-user".to_string(),
-                        permissions,
-                        metadata: None,
-                    })
+                    Ok(AuthenticatedUser::new("admin-user").with_permissions(permissions))
                 }
                 "user-token" => {
                     let mut permissions = HashSet::new();
                     permissions.insert("user.read".to_string());
                     permissions.insert("user.write".to_string());
-                    Ok(AuthenticatedUser {
-                        user_id: "regular-user".to_string(),
-                        permissions,
-                        metadata: None,
-                    })
+                    Ok(AuthenticatedUser::new("regular-user").with_permissions(permissions))
                 }
                 "service-token" => {
                     let mut permissions = HashSet::new();
                     permissions.insert("service.use".to_string());
-                    Ok(AuthenticatedUser {
-                        user_id: "service-user".to_string(),
-                        permissions,
-                        metadata: None,
-                    })
+                    Ok(AuthenticatedUser::new("service-user").with_permissions(permissions))
                 }
                 _ => Err(AuthError::InvalidToken),
             }

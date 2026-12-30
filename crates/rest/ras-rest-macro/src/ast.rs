@@ -1,6 +1,7 @@
 //! Parsed REST service contract shared by the parser and emitters.
 
 use crate::static_hosting;
+use ras_access_codegen::{AccessRules, CallerKind, Guard, GuardOptions};
 use syn::{Ident, Type};
 
 #[derive(Debug)]
@@ -19,6 +20,8 @@ pub(crate) struct ServiceDefinition {
     /// (any authenticated user). Defaults to `false` — docs are public when
     /// `serve_docs` is enabled, matching conventional API-explorer behavior.
     pub(crate) docs_require_auth: bool,
+    /// The declared resources and tenancy, checked against the options of every endpoint.
+    pub(crate) access: AccessRules,
     pub(crate) endpoints: Vec<EndpointDefinition>,
 }
 
@@ -53,6 +56,8 @@ pub(crate) struct EndpointDefinition {
     /// When `true`, the handler receives the request `Extensions` as an extra
     /// parameter (after the headers when both are set, before path params).
     pub(crate) with_extensions: bool,
+    /// How the endpoint is guarded. Covers the legacy versions as well.
+    pub(crate) guard_options: GuardOptions,
     pub(crate) examples: Vec<EndpointExample>,
 }
 
@@ -155,4 +160,23 @@ pub(crate) enum AuthRequirement {
     /// for auth reasons; the handler receives a `ras_auth_core::Caller`.
     OptionalAuth,
     WithPermissions(Vec<Vec<String>>), // Vec of permission groups - OR between groups, AND within groups
+}
+
+impl EndpointDefinition {
+    pub(crate) fn guard(&self) -> Guard<'_> {
+        Guard {
+            caller: self.auth.caller_kind(),
+            options: &self.guard_options,
+        }
+    }
+}
+
+impl AuthRequirement {
+    fn caller_kind(&self) -> CallerKind {
+        match self {
+            Self::Unauthorized => CallerKind::Unidentified,
+            Self::OptionalAuth => CallerKind::Optional,
+            Self::WithPermissions(groups) => CallerKind::with_permissions(groups),
+        }
+    }
 }

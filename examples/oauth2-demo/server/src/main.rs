@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use axum::http::header::{COOKIE, SET_COOKIE};
-use axum::http::{HeaderMap, HeaderValue, Method};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::{
     Json, Router,
     extract::{Query, State},
@@ -11,7 +11,7 @@ use ras_identity_oauth2::{
     InMemoryStateStore, OAuth2AuthPayload, OAuth2Config, OAuth2Provider, OAuth2ProviderConfig,
     OAuth2Response,
 };
-use ras_identity_session::{JwtAlgorithm, JwtAuthProvider, SessionConfig, SessionService};
+use ras_identity_session::{JwtAuthProvider, SessionConfig, SessionService};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -189,17 +189,8 @@ fn create_oauth2_provider(config: &AppConfig) -> Result<OAuth2Provider> {
 
 /// Initialize the session service
 fn create_session_service(config: &AppConfig) -> Result<SessionService> {
-    let session_config = SessionConfig {
-        jwt_secret: config.jwt_secret.clone(),
-        jwt_ttl: std::time::Duration::from_secs(24 * 60 * 60),
-        // Enabled so logout/revocation actually invalidates a session.
-        enforce_active_sessions: true,
-        algorithm: JwtAlgorithm::HS256,
-        iss: Some("oauth2-demo".to_string()),
-        aud: Some("oauth2-demo".to_string()),
-        require_iss_aud: true,
-        max_sessions_per_user: ras_identity_session::DEFAULT_MAX_SESSIONS_PER_USER,
-    };
+    // Sessions are recorded by default, so signing out ends one at once.
+    let session_config = SessionConfig::new(&config.jwt_secret, "oauth2-demo", "oauth2-demo")?;
 
     let permissions_provider = Arc::new(GoogleOAuth2Permissions::new());
     let session_service = SessionService::new(session_config)
@@ -221,7 +212,11 @@ async fn index_handler() -> Html<&'static str> {
 async fn start_oauth2_handler(
     State(state): State<AppState>,
     Json(request): Json<StartOAuth2Request>,
-) -> Result<impl IntoResponse, String> {
+) -> Result<impl IntoResponse, (StatusCode, &'static str)> {
+    let failed = |detail: String| {
+        error!("Could not start the OAuth2 flow: {detail}");
+        (StatusCode::BAD_GATEWAY, "Could not start the sign-in")
+    };
     info!("Starting OAuth2 flow for provider: {}", request.provider_id);
 
     match state
@@ -239,7 +234,7 @@ async fn start_oauth2_handler(
                 headers.insert(
                     SET_COOKIE,
                     HeaderValue::from_str(&set_binding_cookie(&binding))
-                        .map_err(|e| format!("invalid cookie: {e}"))?,
+                        .map_err(|e| failed(format!("invalid cookie: {e}")))?,
                 );
             }
             Ok((
@@ -250,76 +245,57 @@ async fn start_oauth2_handler(
                 }),
             ))
         }
-        Ok(OAuth2Response::Error { message }) => Err(format!("OAuth2 error: {}", message)),
-        Err(e) => Err(format!("OAuth2 provider error: {}", e)),
+        Ok(OAuth2Response::Error { message }) => Err(failed(message)),
+        Err(e) => Err(failed(e.to_string())),
     }
 }
 
-/// Handler for OAuth2 callback
+/// Handler for OAuth2 callback.
+///
+/// However it ends, the binding cookie is cleared and the browser goes on to a page. The reason of a
+/// failure is for the log.
 async fn oauth2_callback_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Query(callback_query): Query<CallbackQuery>,
-) -> Result<impl IntoResponse, String> {
-    info!("Handling OAuth2 callback");
-
-    // The binding cookie is always cleared once the flow completes (or fails).
-    let mut response_headers = HeaderMap::new();
-    response_headers.insert(
-        SET_COOKIE,
-        HeaderValue::from_str(&clear_binding_cookie())
-            .map_err(|e| format!("invalid cookie: {e}"))?,
-    );
-
-    // Check for error in callback
-    if let Some(error) = &callback_query.error {
-        let error_desc = callback_query
-            .error_description
-            .as_deref()
-            .unwrap_or("No description");
-        error!("OAuth2 callback error: {}: {}", error, error_desc);
-        return Ok((response_headers, Redirect::to("/error")));
-    }
-
-    let state_param = callback_query
-        .state
-        .ok_or_else(|| "Missing state parameter in callback".to_string())?;
-
-    // Echo the login-CSRF binding read back from the cookie.
-    let binding = read_binding_cookie(&headers);
-
-    // Complete the OAuth2 flow
-    let auth_payload = OAuth2AuthPayload::Callback {
-        provider_id: "google".to_string(),
-        // Optional: the provider validates that either code or error is present.
-        code: callback_query.code,
-        state: state_param,
-        error: callback_query.error,
-        error_description: callback_query.error_description,
-        binding,
+    Query(query): Query<CallbackQuery>,
+) -> impl IntoResponse {
+    let target = match complete_sign_in(&state, &headers, query).await {
+        // Deliver the JWT in the URL *fragment*, not the query string: fragments are never sent to
+        // a server, so the token stays out of access logs and the `Referer` header. success.html
+        // moves it into sessionStorage and clears the fragment immediately. A production app
+        // should prefer a Set-Cookie session with CSRF protection over any URL-based delivery.
+        Ok(token) => format!("/success#token={token}"),
+        Err(error) => {
+            error!("OAuth2 sign-in failed: {error:#}");
+            "/error".to_string()
+        }
     };
+    (
+        [(SET_COOKIE, clear_binding_cookie())],
+        Redirect::to(&target),
+    )
+}
 
-    let payload_json = serde_json::to_value(auth_payload)
-        .map_err(|e| format!("Failed to serialize callback payload: {}", e))?;
-
-    // Create session using the session service
-    let token = state
+async fn complete_sign_in(
+    state: &AppState,
+    headers: &HeaderMap,
+    query: CallbackQuery,
+) -> Result<String> {
+    let payload = OAuth2AuthPayload::Callback {
+        provider_id: "google".to_string(),
+        // The provider checks that there is either a code or an error.
+        code: query.code,
+        state: query.state.context("the callback has no state")?,
+        error: query.error,
+        error_description: query.error_description,
+        // The login-CSRF binding, read back from the cookie.
+        binding: read_binding_cookie(headers),
+    };
+    let payload = serde_json::to_value(payload)?;
+    Ok(state
         .session_service
-        .begin_session("oauth2", payload_json)
-        .await
-        .map_err(|e| format!("Failed to create session: {}", e))?;
-
-    info!("OAuth2 callback successful, redirecting to success page");
-
-    // Deliver the JWT in the URL *fragment*, not the query string: fragments are
-    // never sent to the server (no access-log entry) and are not included in the
-    // `Referer` header. success.html moves it into sessionStorage and clears the
-    // fragment immediately. A production app should prefer a Set-Cookie session
-    // with CSRF protection over any URL-based delivery.
-    Ok((
-        response_headers,
-        Redirect::to(&format!("/success#token={}", token)),
-    ))
+        .begin_session("oauth2", payload)
+        .await?)
 }
 
 /// Handler for success page.
@@ -392,7 +368,7 @@ async fn main() -> Result<()> {
     };
 
     // Create auth provider for JSON-RPC
-    let auth_provider = JwtAuthProvider::new(session_service);
+    let auth_provider = JwtAuthProvider::new(session_service.clone());
 
     // Build the application router
     let app = Router::new()
@@ -416,7 +392,7 @@ async fn main() -> Result<()> {
         .with_state(app_state);
 
     // Build the JSON-RPC API router and mount it under the same Axum app.
-    let api_router = service::create_api_router(auth_provider);
+    let api_router = service::create_api_router(auth_provider, session_service);
 
     let combined_app = Router::new().merge(app).nest("/api", api_router);
 
@@ -484,6 +460,30 @@ mod static_page_tests {
 #[cfg(test)]
 mod handler_tests {
     use super::*;
+
+    /// The page gets no detail, and the cookie of the failed attempt does not stay.
+    #[tokio::test]
+    async fn a_failed_callback_leads_to_the_error_page() {
+        let config =
+            SessionConfig::new("3f9c1e7a5b8d2046e1c7a9f3b5d80264c8e0a2f4", "demo", "demo").unwrap();
+        let state = AppState {
+            session_service: Arc::new(SessionService::new(config).unwrap()),
+            oauth2_provider: Arc::new(OAuth2Provider::new(
+                OAuth2Config::new(),
+                Arc::new(InMemoryStateStore::new()),
+            )),
+        };
+        for query in ["state=y&code=x", "code=x", "error=access_denied&state=y"] {
+            let uri = format!("/auth/callback?{query}").parse().unwrap();
+            let query = Query::try_from_uri(&uri).unwrap();
+            let response = oauth2_callback_handler(State(state.clone()), HeaderMap::new(), query);
+            let response = response.await.into_response();
+            assert_eq!(response.status(), StatusCode::SEE_OTHER, "{uri}");
+            assert_eq!(response.headers()["location"], "/error");
+            let cookie = response.headers()[SET_COOKIE].to_str().unwrap();
+            assert!(cookie.contains("Max-Age=0"));
+        }
+    }
 
     #[test]
     fn binding_cookie_round_trips_through_headers() {

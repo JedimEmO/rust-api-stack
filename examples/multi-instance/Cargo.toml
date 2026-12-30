@@ -1,0 +1,39 @@
+[package]
+name = "multi-instance-example"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Runnable example of a Rust API Stack service that runs as several instances"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/JedimEmO/rust-api-stack"
+homepage = "https://github.com/JedimEmO/rust-api-stack"
+publish = false
+readme = "README.md"
+
+[dependencies]
+ras-auth-core = { path = "../../crates/core/ras-auth-core", version = "0.4.0" }
+ras-channel-core = { path = "../../crates/channel/ras-channel-core", version = "0.1.0", features = ["server", "client"] }
+ras-channel-macro = { path = "../../crates/channel/ras-channel-macro", version = "0.1.0", features = ["server", "client"] }
+ras-identity-core = { path = "../../crates/core/ras-identity-core", version = "0.1.2" }
+ras-identity-local = { path = "../../crates/identity/ras-identity-local", version = "0.3.1" }
+ras-identity-session = { path = "../../crates/identity/ras-identity-session", version = "0.6.0" }
+ras-rest-core = { path = "../../crates/rest/ras-rest-core", version = "0.3.0" }
+ras-rest-macro = { path = "../../crates/rest/ras-rest-macro", version = "0.5.0", default-features = false, features = ["server"] }
+# For the generated client and manifest, which a build of the whole workspace turns on.
+ras-permission-manifest = { path = "../../crates/specs/ras-permission-manifest", version = "0.2.0" }
+ras-transport-core = { path = "../../crates/core/ras-transport-core", version = "0.2.1" }
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio"] }
+tokio = { workspace = true, features = ["full"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+ras-identity-session = { path = "../../crates/identity/ras-identity-session", version = "0.6.0", features = ["testing"] }
+reqwest = { workspace = true, features = ["json"] }
+uuid = { workspace = true, features = ["v4"] }

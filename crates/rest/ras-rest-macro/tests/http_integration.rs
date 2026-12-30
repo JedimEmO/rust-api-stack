@@ -102,11 +102,7 @@ impl AuthProvider for TestRestAuthProvider {
                 _ => return Err(AuthError::InvalidToken),
             };
 
-            Ok(AuthenticatedUser {
-                user_id: user_id.to_string(),
-                permissions: permissions.into_iter().collect(),
-                metadata: None,
-            })
+            Ok(AuthenticatedUser::new(user_id).with_permissions(permissions))
         })
     }
 }

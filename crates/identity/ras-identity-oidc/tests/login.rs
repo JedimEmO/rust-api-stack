@@ -379,6 +379,16 @@ async fn the_callback_must_present_the_binding_of_the_login() {
         .with_binding("session-7");
     assert!(oidc.complete_login("test", callback).await.is_ok());
 
+    // A callback without a binding is refused, and an empty one cannot be asked for: any
+    // callback would match it.
+    let (_, callback) = begin(&oidc, &issuer).await;
+    let unbound = LoginCallback::new(callback.state, callback.code.unwrap());
+    let error = oidc.complete_login("test", unbound).await.unwrap_err();
+    assert!(matches!(error, OidcError::InvalidState), "{error:?}");
+    let request = LoginRequest::new().with_binding(LoginBinding::Provided(String::new()));
+    let error = oidc.start_login("test", request).await.unwrap_err();
+    assert!(matches!(error, OidcError::Config(_)), "{error:?}");
+
     // An unbound login needs none.
     let request = LoginRequest::new().with_binding(LoginBinding::Unbound);
     let redirect = oidc.start_login("test", request).await.unwrap();
@@ -711,4 +721,51 @@ async fn a_callback_becomes_a_session_through_the_identity_provider_trait() {
 
     // The same callback cannot start a second session.
     assert!(sessions.begin_session("oidc", payload).await.is_err());
+}
+
+/// With several instances, the callback rarely reaches the one that started the login.
+#[tokio::test]
+async fn a_login_started_at_one_instance_completes_once_at_any_other() {
+    let issuer = MockIssuer::new();
+    let shared = Arc::new(InMemoryStateStore::new());
+    let [first, second, third] = [(); 3].map(|()| {
+        let oidc = OidcProvider::new(issuer.clone(), shared.clone());
+        oidc.add_provider(config()).unwrap();
+        oidc
+    });
+    let (_, callback) = begin(&first, &issuer).await;
+    second
+        .complete_login("test", callback.clone())
+        .await
+        .unwrap();
+    let replayed = third.complete_login("test", callback).await.unwrap_err();
+    assert!(matches!(replayed, OidcError::StateNotFound), "{replayed:?}");
+}
+
+/// A sign-in endpoint answers 401 to the first kind and 503 to the second.
+#[tokio::test]
+async fn a_refused_login_and_an_outage_are_different_errors() {
+    use ras_identity_core::IdentityError;
+
+    let issuer = MockIssuer::new();
+    let oidc = provider(&issuer);
+    let verify = async |callback: LoginCallback| {
+        let mut payload = serde_json::to_value(callback).unwrap();
+        payload["provider_id"] = json!("test");
+        oidc.verify(payload).await.unwrap_err()
+    };
+
+    let unknown = verify(LoginCallback::new("made-up", "code")).await;
+    assert!(matches!(unknown, IdentityError::InvalidCredentials));
+    let (_, mut declined) = begin(&oidc, &issuer).await;
+    (declined.code, declined.error) = (None, Some("access_denied".to_string()));
+    let declined = verify(declined).await;
+    assert!(matches!(declined, IdentityError::InvalidCredentials));
+
+    let (_, callback) = begin(&oidc, &issuer).await;
+    issuer.set_fault(Fault::TokenEndpointError);
+    assert!(matches!(
+        verify(callback).await,
+        IdentityError::ProviderError(_)
+    ));
 }

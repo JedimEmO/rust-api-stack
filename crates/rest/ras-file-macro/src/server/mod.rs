@@ -22,6 +22,7 @@ pub fn generate_server(definition: &FileServiceDefinition) -> TokenStream {
 
     let support_types = generate_support_types(definition);
     let trait_methods = generate_trait_methods(definition, &trait_name);
+    let access_definitions = definition.access.definitions();
     let handler_functions = generate_handlers(definition, &trait_name);
     let router_construction = generate_router_construction(&definition.endpoints, base_path);
     let usage_tracker_type = routes::usage_tracker_type();
@@ -31,6 +32,7 @@ pub fn generate_server(definition: &FileServiceDefinition) -> TokenStream {
         pub type #error_name = ::ras_file_core::FileError;
 
         #support_types
+        #access_definitions
 
         #[async_trait::async_trait]
         pub trait #trait_name: Send + Sync + 'static {
@@ -137,6 +139,12 @@ pub fn generate_server(definition: &FileServiceDefinition) -> TokenStream {
         }
 
         fn __ras_file_error_response(error: ::ras_file_core::FileError) -> ::axum::response::Response {
+            error.log_hidden();
+            __ras_file_rejection(error)
+        }
+
+        /// The answer to an error that is already logged, as the authorization and access checks do.
+        fn __ras_file_rejection(error: ::ras_file_core::FileError) -> ::axum::response::Response {
             use ::axum::response::IntoResponse;
             let status = error.status();
             let message = error.client_message();
@@ -166,6 +174,12 @@ pub fn generate_server(definition: &FileServiceDefinition) -> TokenStream {
             use ::axum::response::IntoResponse;
             let mut builder = ::axum::response::Response::builder().status(response.status);
             let headers = builder.headers_mut().expect("response builder is valid before body");
+            // The content type is often the uploader's claim. Without this header a browser may
+            // guess another one, and run the file as a page of this origin.
+            headers.insert(
+                ::axum::http::header::X_CONTENT_TYPE_OPTIONS,
+                ::axum::http::HeaderValue::from_static("nosniff"),
+            );
             for (name, value) in response.headers.iter() {
                 headers.insert(name.clone(), value.clone());
             }

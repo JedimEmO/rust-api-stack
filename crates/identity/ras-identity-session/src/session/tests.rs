@@ -63,9 +63,14 @@ async fn test_session_lifecycle() {
     assert_eq!(claims.provider_id, "local");
     assert!(claims.permissions.is_empty());
 
-    session_service.end_session(&claims.jti).await;
+    let user = claims.try_into().unwrap();
+    session_service.end_session(&user).await.unwrap();
 
-    assert!(session_service.verify_session(&token).await.is_err());
+    assert!(matches!(
+        session_service.verify_session(&token).await,
+        Err(SessionError::SessionNotFound)
+    ));
+    session_service.end_session(&user).await.unwrap();
 }
 
 #[tokio::test]
@@ -183,35 +188,6 @@ async fn permissions_are_frozen_into_the_token_snapshot() {
 }
 
 #[tokio::test]
-async fn test_cleanup_expired_sessions() {
-    let config = test_config();
-    let service = SessionService::new(config).unwrap();
-
-    {
-        let mut sessions = service.active_sessions.write().await;
-        sessions.insert(
-            "expired".to_string(),
-            JwtClaims {
-                sub: "user".to_string(),
-                exp: unix_now() - 1,
-                iat: unix_now() - 10,
-                nbf: None,
-                jti: "expired".to_string(),
-                provider_id: "local".to_string(),
-                email: None,
-                display_name: None,
-                permissions: HashSet::new(),
-                metadata: None,
-                iss: None,
-                aud: None,
-            },
-        );
-    }
-
-    assert_eq!(service.cleanup_expired_sessions().await, 1);
-}
-
-#[tokio::test]
 async fn test_malformed_exp_claim_is_rejected() {
     let config = test_config();
     let service = SessionService::new(config).unwrap();
@@ -290,14 +266,20 @@ async fn verify_session_can_skip_active_session_store_when_configured() {
 
     let claims = service.verify_session(&token).await.unwrap();
     assert_eq!(claims.sub, "local:stateless");
-    assert!(
+
+    // It cannot end a session, and says so.
+    let user = claims.try_into().unwrap();
+    for ended in [
+        service.end_session(&user).await,
+        service.end_user_sessions("local:stateless").await.map(drop),
         service
-            .active_sessions
-            .read()
+            .end_tenant_sessions("local:stateless", "acme")
             .await
-            .get(&claims.jti)
-            .is_none()
-    );
+            .map(drop),
+    ] {
+        assert!(matches!(ended, Err(SessionError::InvalidConfig(_))));
+    }
+    assert!(service.verify_session(&token).await.is_ok());
 }
 
 #[tokio::test]
@@ -331,132 +313,27 @@ async fn jwt_auth_provider_maps_verified_claims_to_authenticated_user() {
 
     assert_eq!(user.user_id, "local:alice");
     assert!(user.permissions.contains("chat:read"));
+    assert!(user.session_id.is_some());
     assert!(user.metadata.is_none());
 }
-
-#[tokio::test]
-async fn cleanup_task_prunes_expired_sessions_in_background() {
-    let config = test_config();
-    let service = std::sync::Arc::new(SessionService::new(config).unwrap());
-
-    // Plant an already-expired session directly in the store.
-    let now = unix_now();
-    service.active_sessions.write().await.insert(
-        "expired-jti".to_string(),
-        JwtClaims {
-            sub: "alice".to_string(),
-            exp: now - 10,
-            iat: now - 20,
-            nbf: None,
-            jti: "expired-jti".to_string(),
-            provider_id: "local".to_string(),
-            email: None,
-            display_name: None,
-            permissions: HashSet::new(),
-            metadata: None,
-            iss: None,
-            aud: None,
-        },
-    );
-    assert_eq!(service.active_session_count().await, 1);
-
-    let handle = service.start_cleanup_task(std::time::Duration::from_millis(20));
-
-    // The sweeper prunes the expired session without any begin/verify call.
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        while service.active_session_count().await != 0 {
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("cleanup task prunes expired sessions");
-
-    handle.abort();
-}
-
-// ---- S1 -------------------------------------------------------------
 
 fn planted_claims(sub: &str, jti: &str, iat: i64, exp: i64) -> JwtClaims {
     JwtClaims {
         sub: sub.to_string(),
         exp,
         iat,
+        auth_time: None,
         nbf: None,
         jti: jti.to_string(),
         provider_id: "local".to_string(),
         email: None,
         display_name: None,
         permissions: HashSet::new(),
+        tenant: None,
         metadata: None,
         iss: Some("ras-test".to_string()),
         aud: Some("ras-test".to_string()),
     }
-}
-
-#[tokio::test]
-async fn s1_verify_session_does_not_take_write_lock() {
-    let service = SessionService::new(test_config()).unwrap();
-    service
-        .register_provider(Box::new(
-            local_provider_with_user("alice", "password123").await,
-        ))
-        .await;
-    let token = service
-        .begin_session(
-            "local",
-            serde_json::json!({"username": "alice", "password": "password123"}),
-        )
-        .await
-        .unwrap();
-    // Warm the lazy sweep so the next verify is definitely not "due".
-    service.verify_session(&token).await.unwrap();
-
-    // Hold a read guard on the store: a verify that tried to take the
-    // write lock (the old inline cleanup) would deadlock here.
-    let _read_guard = service.active_sessions.read().await;
-    let verified = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
-        service.verify_session(&token),
-    )
-    .await
-    .expect("verify_session must not block on the write lock");
-    assert!(verified.is_ok());
-}
-
-#[tokio::test]
-async fn s1_lazy_cleanup_runs_at_most_once_per_interval() {
-    let service = SessionService::new(test_config()).unwrap();
-    service
-        .register_provider(Box::new(
-            local_provider_with_user("alice", "password123").await,
-        ))
-        .await;
-    let token = service
-        .begin_session(
-            "local",
-            serde_json::json!({"username": "alice", "password": "password123"}),
-        )
-        .await
-        .unwrap();
-    assert!(
-        service.next_lazy_cleanup.load(Ordering::Relaxed) >= LAZY_CLEANUP_INTERVAL_SECS,
-        "first call performs the lazy sweep and schedules the next one"
-    );
-
-    // Plant an expired entry after the sweep; a verify within the interval
-    // must leave it alone (no sweep), proving the once-per-interval gate.
-    let now = unix_now();
-    service.active_sessions.write().await.insert(
-        "expired".into(),
-        planted_claims("bob", "expired", now - 20, now - 10),
-    );
-    service.verify_session(&token).await.unwrap();
-    assert_eq!(service.active_session_count().await, 2);
-
-    // Pretend the interval has elapsed: the next call sweeps.
-    service.next_lazy_cleanup.store(0, Ordering::Relaxed);
-    service.verify_session(&token).await.unwrap();
-    assert_eq!(service.active_session_count().await, 1);
 }
 
 // ---- S2 -------------------------------------------------------------
@@ -485,6 +362,7 @@ fn s2_iss_and_aud_are_required_by_default() {
     let literal = SessionConfig {
         jwt_secret: TEST_SECRET.to_string(),
         jwt_ttl: Duration::from_secs(3600),
+        max_session_lifetime: Duration::from_secs(3600),
         enforce_active_sessions: true,
         algorithm: JwtAlgorithm::HS256,
         iss: None,
@@ -625,55 +503,38 @@ async fn s4_rejects_iat_and_nbf_in_the_future() {
 // ---- S5 -------------------------------------------------------------
 
 #[tokio::test]
-async fn s5_evicts_oldest_session_when_user_exceeds_cap() {
-    let config = test_config().with_max_sessions_per_user(2);
-    let service = SessionService::new(config).unwrap();
+async fn s5_ends_the_oldest_session_when_a_user_exceeds_the_cap() {
+    let store = Arc::new(InMemorySessionStore::new());
+    let service = SessionService::new(test_config().with_max_sessions_per_user(2))
+        .unwrap()
+        .with_session_store(store.clone());
     service
         .register_provider(Box::new(
             local_provider_with_user("alice", "password123").await,
         ))
         .await;
-    // Another user's sessions must be unaffected by alice's cap.
     let now = unix_now();
-    service.active_sessions.write().await.insert(
-        "bob-1".into(),
-        planted_claims("bob", "bob-1", now - 100, now + 3600),
-    );
+    for session in [
+        ActiveSession::new("old", "local:alice", now - 50, now + 3600),
+        ActiveSession::new("bob", "local:bob", now - 100, now + 3600),
+    ] {
+        store.insert(session, None).await.unwrap();
+    }
 
-    let login = || {
-        service.begin_session(
-            "local",
-            serde_json::json!({"username": "alice", "password": "password123"}),
-        )
-    };
-    let t1 = login().await.unwrap();
-    let j1 = service.verify_session(&t1).await.unwrap().jti;
-    // Make t1 unambiguously the oldest by iat regardless of clock granularity.
-    service
-        .active_sessions
-        .write()
-        .await
-        .get_mut(&j1)
-        .unwrap()
-        .iat = now - 50;
-    let t2 = login().await.unwrap();
-    let t3 = login().await.unwrap();
+    let mut tokens = Vec::new();
+    for _ in 0..2 {
+        let payload = serde_json::json!({"username": "alice", "password": "password123"});
+        tokens.push(service.begin_session("local", payload).await.unwrap());
+    }
 
+    assert!(!store.is_active("local:alice", "old").await.unwrap());
+    for token in &tokens {
+        assert!(service.verify_session(token).await.is_ok());
+    }
     assert!(
-        matches!(
-            service.verify_session(&t1).await,
-            Err(SessionError::SessionNotFound)
-        ),
-        "oldest session is evicted once the cap is reached"
+        store.is_active("local:bob", "bob").await.unwrap(),
+        "another user keeps theirs"
     );
-    assert!(service.verify_session(&t2).await.is_ok());
-    assert!(service.verify_session(&t3).await.is_ok());
-    assert_eq!(
-        service.active_session_count().await,
-        3,
-        "2 for alice + 1 for bob"
-    );
-    assert!(service.active_sessions.read().await.contains_key("bob-1"));
 }
 
 #[test]

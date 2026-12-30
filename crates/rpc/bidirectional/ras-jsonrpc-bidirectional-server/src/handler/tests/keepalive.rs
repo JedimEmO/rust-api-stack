@@ -41,6 +41,7 @@ async fn w4_zero_durations_do_not_panic() {
         .with_auth_revalidation(AuthRevalidation {
             auth_provider: Arc::new(SequenceAuthProvider::new([])),
             token: "t".into(),
+            extensions: Default::default(),
             interval: Duration::ZERO,
             on_permission_change: PermissionChangePolicy::default(),
         })

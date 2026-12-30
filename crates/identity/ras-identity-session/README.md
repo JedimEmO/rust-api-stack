@@ -6,18 +6,18 @@ and `JwtAuthProvider` lets the generated services accept that JWT as their `Auth
 
 Tokens are signed in one of two ways.
 With HMAC (`HS256`, `HS384` or `HS512`), one shared secret both signs and verifies.
-With an asymmetric key (`EdDSA` on Ed25519, or `ES256`), the issuer holds the private key,
+With an asymmetric key, such as `EdDSA` on Ed25519 or `ES256`, the issuer holds the private key,
 and other services verify through its published JWKS.
 
-The service does not issue refresh tokens.
-It verifies its own tokens only;
+A client renews its token before it expires; there are no separate refresh tokens.
+The service verifies its own tokens only;
 for an OpenID Connect provider's `id_token`, see `ras-identity-oidc`.
 
 ## Installation
 
 ```toml
 [dependencies]
-ras-identity-session = "0.5"
+ras-identity-session = "0.6"
 ras-identity-local = "0.3" # or another IdentityProvider
 ```
 
@@ -89,6 +89,44 @@ If one person should keep one account across several providers,
 map these user IDs to your own account ID in your application.
 The session service does not link identities.
 
+## Renewing a session
+
+`renew_session` returns a new token for the same session, valid for another `jwt_ttl`.
+It looks up the permissions again:
+
+```rust
+let token = session_service.renew_session(&token).await?;
+```
+
+The old token stays valid until it expires, and ending the session ends both.
+An expired token cannot be renewed, and no renewal reaches past `max_session_lifetime` after the sign-in.
+It needs a session store, so it fails when `enforce_active_sessions` is off.
+
+## Sessions in a tenant
+
+A session starts without a tenant.
+`switch_tenant` exchanges it for one that is limited to a tenant,
+with the permissions your `TenantPermissions` source gives the user there:
+
+```rust
+let session_service = SessionService::new(session_config)?
+    .with_tenant_permissions(Arc::new(members));
+
+let token = session_service.switch_tenant(&token, "acme").await?;
+```
+
+The new session replaces the old one and keeps its expiry.
+A user who is not a member gets `SessionError::NotATenantMember`, whether the tenant exists or not.
+`JwtAuthProvider` hands the tenant to your handlers as `AuthenticatedUser::tenant`.
+
+Permissions are not reloaded into a token.
+When a member is removed or loses a permission, change the membership first
+and then call `end_tenant_sessions(user_id, tenant)`.
+It fails when the session store does, and the sessions then go on.
+
+The [tenancy guide](https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/tenancy.md)
+shows the services that require such a session.
+
 ## Configuration
 
 `SessionConfig::new(secret, issuer, audience)` returns a config with these defaults:
@@ -96,13 +134,14 @@ The session service does not link identities.
 | Field | Default | Meaning |
 |---|---|---|
 | `jwt_ttl` | 24 hours | Token lifetime, a `std::time::Duration`. At least one second. |
+| `max_session_lifetime` | 30 days | How long after the sign-in a session can be renewed. |
 | `algorithm` | `JwtAlgorithm::HS256` | HMAC algorithm. Tokens with any other `alg` header are rejected. Not used with a key ring. |
-| `enforce_active_sessions` | `true` | Keep a registry of live sessions, so they can be revoked. |
-| `max_sessions_per_user` | 32 | Sessions per user in the registry; the oldest is evicted at the cap. |
+| `enforce_active_sessions` | `true` | Record the active sessions, so they can be ended. |
+| `max_sessions_per_user` | 32 | Recorded sessions per user; the oldest ends when there is one more. |
 | `iss`, `aud` | the arguments | Written into each token and required to match on verify. |
 
-Change a field with struct update syntax, for example
-`SessionConfig { jwt_ttl: std::time::Duration::from_secs(3600), ..config }`.
+Change a field with a method such as `with_jwt_ttl`, or with struct update syntax, for example
+`SessionConfig { algorithm: JwtAlgorithm::HS512, ..config }`.
 `SessionService::new` validates the config again, so an invalid edit fails there.
 
 The secret is used as raw bytes; a hex string is not decoded.
@@ -179,9 +218,10 @@ let auth_provider = JwksAuthProvider::new(validator);
 `JwksAuthProvider` is an `AuthProvider`, like `JwtAuthProvider`, and goes to the same builder method.
 `RemoteJwks::new` takes any `HttpClient`; `ReqwestHttpClient` is one implementation.
 
-There is one difference from verifying in the issuer: this side has no session registry.
+There is one difference from verifying in the issuer: this side does not know which sessions ended.
 A session the issuer ended with `end_session` stays valid here until its token expires.
-Keep `jwt_ttl` short when sessions are verified this way.
+Keep `jwt_ttl` short when sessions are verified this way,
+or give the validator the issuer's store with `with_session_store`.
 
 The audience matters more here, too.
 A `SessionValidator` for `orders` refuses a token issued for `billing`,
@@ -222,34 +262,47 @@ including one "signed" with the public key as the HMAC secret.
 2. `exp` is in the future. There is no leeway on expiry.
 3. `iat`, and `nbf` when present, are no more than 60 seconds in the future.
 4. `iss` and `aud` match the configured values, when configured.
-5. With `enforce_active_sessions`, the token's `jti` is still in the session registry.
+5. With `enforce_active_sessions`, the session is still recorded.
 
-`JwtAuthProvider` maps an expired token to `AuthError::TokenExpired`
+`JwtAuthProvider` maps an expired token to `AuthError::TokenExpired`,
+a store or a key set that cannot be reached to `AuthError::Internal`, which becomes a 503,
 and every other failure to `AuthError::InvalidToken`.
-It builds the `AuthenticatedUser` from the `sub`, `permissions` and `metadata` claims,
+It builds the `AuthenticatedUser` from the `sub`, `permissions`, `tenant` and `metadata` claims,
 so `user_id` is the provider-scoped user ID described above.
 
 ## Sessions and revocation
 
-With `enforce_active_sessions` on, `begin_session` records each token's `jti`,
-and `end_session(jti)` removes it, so the token stops working at once:
+With `enforce_active_sessions` on, `begin_session` records each session,
+and a session that ends is refused from then on:
 
 ```rust
-let claims = session_service.verify_session(&token).await?;
-session_service.end_session(&claims.jti).await;
+// In a sign-out handler, with the `AuthenticatedUser` it received:
+session_service.end_session(&user).await?;
+
+// Everything a user has, for instance after a password change:
+session_service.end_user_sessions("local:alice").await?;
 ```
 
-There is no call that ends all of one user's sessions.
+Make the change before you end the sessions. A sign-in that is under way then notices it.
 
-The registry lives in process memory.
-A restart ends every session,
-and in a deployment with several instances, each instance accepts only the tokens it issued.
-Turn `enforce_active_sessions` off to accept any valid, unexpired token on any instance;
-`end_session` then has no effect, and a token stays valid until `exp`.
+The records live in a `SessionStore`.
+`InMemorySessionStore`, the default, belongs to one process:
+a restart ends every session, and an instance accepts only the tokens it issued.
+Several instances need a store they share:
 
-Expired sessions are removed from the registry lazily,
-at most once a minute, when `begin_session` or `verify_session` runs.
-Call `start_cleanup_task(interval)` on the `Arc<SessionService>` to sweep them during quiet periods too.
+```rust
+let session_service = SessionService::new(session_config)?
+    .with_session_store(Arc::new(my_store));
+```
+
+The trait has five methods, and its documentation lists what they must guarantee.
+The `testing` feature has `session_store_contract`, a function that checks yours.
+
+A store that fails gives `SessionError::Unavailable`.
+Nobody is signed out by that, and nobody is let in.
+
+With `enforce_active_sessions` off there are no records.
+Any instance accepts a valid token until `exp`, and the `end_` methods return an error.
 
 ## Permissions are fixed at login
 
@@ -264,9 +317,11 @@ Keep `jwt_ttl` short when permissions change often and revocation is off.
 - `sub`: the user ID, `"<provider_id>:<subject>"`.
 - `exp` and `iat`: expiry and issue time, in Unix seconds. `nbf` is read when present but never written.
 - `iss` and `aud`: the configured issuer and audience, when set. `aud` is a single string.
-- `jti`: a random UUID that identifies the session.
+- `jti`: a random UUID that identifies the session. Handlers see it as `AuthenticatedUser::session_id`.
 - `provider_id`: the identity provider that verified the login, such as `local` or `oauth2:google`.
 - `email`, `display_name`, `permissions` and `metadata`, from the identity and the permission source.
+- `tenant`: in a session limited to a tenant, its `id` and the `permissions` there. `permissions` above is then empty,
+  so a verifier that does not know about tenants grants nothing.
 
 The claims are signed, not encrypted.
 Anyone holding the token can read them, so keep secrets out of identity metadata.
@@ -285,7 +340,7 @@ HMAC signing needs none of them.
 To build on aws-lc-rs alone:
 
 ```toml
-ras-identity-session = { version = "0.5", default-features = false, features = ["aws-lc-rs"] }
+ras-identity-session = { version = "0.6", default-features = false, features = ["aws-lc-rs"] }
 ```
 
 ## Checks

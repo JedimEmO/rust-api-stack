@@ -8,8 +8,8 @@ and serves the collected metrics from an axum `/metrics` route.
 
 ```toml
 [dependencies]
-ras-observability-otel = "0.2"
-ras-observability-core = "0.2" # brings the tracker traits into scope
+ras-observability-otel = "0.3"
+ras-observability-core = "0.3" # brings the tracker traits into scope
 ```
 
 ## Quick start

@@ -16,7 +16,7 @@ that forward to the macro crate and enable the runtime crates the generated code
 
 ```toml
 [dependencies]
-ras-jsonrpc-macro = { version = "0.4", default-features = false }
+ras-jsonrpc-macro = { version = "0.5", default-features = false }
 ras-jsonrpc-types = "0.3"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -24,7 +24,7 @@ schemars = "1.2"
 ras-transport-core = { version = "0.2", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-ras-jsonrpc-core = { version = "0.3", optional = true }
+ras-jsonrpc-core = { version = "0.4", optional = true }
 axum = { version = "0.8", optional = true }
 tokio = { version = "1.0", features = ["full"], optional = true }
 
@@ -154,7 +154,13 @@ These optional fields go between them:
 | `docs_require_auth: <bool>` | `false` | Require an authenticated caller for the explorer page and `openrpc.json`. |
 | `require_json_content_type: <bool>` | `true` | Reject a request whose `Content-Type` is not `application/json` with HTTP 415. |
 | `body_limit: <bytes>` | `2097152` (2 MiB) | Maximum request body size. |
+| `resources: { ... }` | none | Resources the server asks your service about before a handler runs; see [Resource access](../resource-access.md). |
+| `tenancy: required` | none | Limits every operation with a caller to the tenant of its session; see [Tenancy](../tenancy.md). |
 | `feature_gated: <bool>` | `false` | Gate the server and client on the API crate's own features; see [Dependencies and features](#dependencies-and-features). |
+
+In a service with `resources`, each method says how access is decided with `access` in its `{ ... }` block.
+The handler receives the checked resource between the user and the request.
+In a service with `tenancy`, the tenant comes right after the user, and `tenant: none` in the same block exempts a method.
 
 The `Content-Type` check runs before the body is parsed.
 A cross-origin `text/plain` POST skips the CORS preflight,
@@ -281,6 +287,7 @@ so writing them as `async fn` works without `async_trait`.
 
 By default a handler error reaches the client as `-32603 "Internal error"` with no detail,
 so a database error at the end of a chain of `?`s never leaks internals.
+An `AccessError` is answered like the generated [resource check](../resource-access.md) would.
 To send an error the client can act on, return a `ras_jsonrpc_types::PublicRpcError` directly:
 
 ```rust,ignore
@@ -301,7 +308,8 @@ convert it to a `PublicRpcError` to forward it on purpose.
 Use any code outside `-32768..=-32000`, the range JSON-RPC reserves,
 or `-32602` for your own validation failures.
 Any other reserved code is logged and replaced by `-32603`,
-because several of them carry meaning here: the HTTP layer answers `-32001` to `-32004` with 401 or 403.
+because several of them carry meaning here: the HTTP layer answers `-32001` to `-32004` with 401 or 403 and `-32006` with 503,
+and `-32005` hides a resource.
 A public error is sent with HTTP 200, like other JSON-RPC errors.
 The generated Rust client returns it as `TransportError::JsonRpc { code, message, data }`.
 
@@ -315,13 +323,15 @@ The generated server answers with these codes:
 | `-32600` | `Invalid Request` | `jsonrpc` is not `"2.0"`, or the `Content-Type` check failed. | 200, or 415 for `Content-Type` |
 | `-32601` | `Method not found: <name>` | No method has that wire name. | 200 |
 | `-32602` | `Invalid params` | The params do not decode as the request type, or a legacy request failed to migrate. | 200 |
-| `-32603` | `Internal error` | A handler error that is not a `PublicRpcError`, or a legacy response failed to migrate. | 200 |
+| `-32603` | `Internal error` | A handler error that is neither a `PublicRpcError` nor an `AccessError`, a resource check that failed, or a legacy response failed to migrate. | 200 |
 | `-32001` | `Authentication required` | No credential for a `WITH_PERMISSIONS` method, or an invalid one. | 401 |
-| `-32002` | `Insufficient permissions` | No permission group matched; `data.required` lists the permissions. | 403 |
+| `-32002` | `Insufficient permissions` | No permission group matched; `data.required` lists the permissions. Without `data`, a [resource check](../resource-access.md) answered `Forbidden`, or the session has the wrong [tenant](../tenancy.md). | 403 |
 | `-32003` | `Token expired` | The auth provider reported an expired token. | 401 |
 | `-32004` | `CSRF validation failed` | A cookie credential without a valid CSRF token. | 403 |
+| `-32005` | `Resource not found` | A resource check answered `NotFound`. | 200 |
+| `-32006` | `Authentication unavailable` | The auth provider failed with `AuthError::Internal`, so the credential may be good. | 503 |
 
-A credential that is present but invalid is rejected only for `WITH_PERMISSIONS` methods.
+A credential that is present but invalid is rejected for `WITH_PERMISSIONS` methods and for method names the service does not declare.
 `UNAUTHORIZED` and `OPTIONAL_AUTH` methods ignore it, as public REST and file routes do.
 Malformed bodies and auth rejections are logged server-side through `tracing`.
 
@@ -329,7 +339,7 @@ Malformed bodies and auth rejections are logged server-side through `tracing`.
 
 A request without an `id` member is a notification.
 The server runs the handler and sends no JSON-RPC response:
-the HTTP answer is `204 No Content`, or the 401 or 403 status of an auth rejection.
+the HTTP answer is `204 No Content`, or the 401, 403 or 503 status of an auth rejection.
 `"id": null` is an ordinary request, answered with a null `id`.
 Batch requests, a JSON array of calls, are not supported.
 
@@ -363,9 +373,9 @@ The builder methods are:
 | `with_usage_tracker(f)` | Async hook called once a call to a declared method passes authorization, before its params are decoded, with the headers (credentials redacted), the user and the request. |
 | `with_method_duration_tracker(f)` | Async hook called once the response is built, with the wire method name, the user, the duration and whether the call succeeded. |
 
-A call rejected by authentication or authorization, or to a method the service does not declare,
+A call whose credential or permissions are refused, or to a method the service does not declare,
 reaches neither hook.
-Every other call reaches both, once each.
+Every other call reaches both, once each, also when a tenant or resource check refuses it.
 `success` is `false` when the response is a JSON-RPC error,
 such as invalid params or a handler error.
 [Observability](../observability.md) shows how to feed both hooks into OpenTelemetry.
@@ -564,6 +574,7 @@ A struct whose fields are all optional may be called with `params` left out.
 Success examples become standard example pairings.
 OpenRPC pairings cannot carry an error, so error examples go into `x-ras-error-examples`.
 Each method's `errors` list references the built-in errors it can produce,
+except a failed CSRF check (`-32004`) and an auth provider that is down (`-32006`),
 then lists the application codes its error examples use.
 
 Auth and versions are described with extensions on each method:
@@ -587,7 +598,7 @@ For a service named `UserService`:
 | Item | When |
 | --- | --- |
 | `UserServiceTrait`, `UserServiceBuilder` | server code |
-| `userservice_explorer_routes(base_path)` | server code with `explorer` and `openrpc`; `build()` already merges it |
+| `userservice_explorer_routes(base_path)` | server code with `explorer` and `openrpc`; `build()` already merges it. Private with `docs_require_auth: true` |
 | `UserServiceClient`, `UserServiceClientBuilder` | client code |
 | `generate_userservice_openrpc`, `try_generate_userservice_openrpc`, `generate_userservice_openrpc_to_file` | `openrpc` on, in every build |
 | `generate_userservice_permission_manifest()`, module `userservice_permissions` | the macro crate's `permissions` feature |

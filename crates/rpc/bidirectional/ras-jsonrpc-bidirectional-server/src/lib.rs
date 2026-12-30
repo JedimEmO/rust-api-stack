@@ -1,5 +1,9 @@
 //! The Axum WebSocket server for bidirectional JSON-RPC: clients call methods on the server, and
-//! the server sends notifications and calls back over the same socket.
+//! the server sends notifications over the same socket.
+//!
+//! **Deprecated.** Use `ras-channel-core`, through the [`channel_service!`] macro.
+//!
+//! [`channel_service!`]: https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/macros/channel-service.md
 //!
 //! Most services use this crate through the code that `ras-jsonrpc-bidirectional-macro`
 //! generates, which implements [`MessageHandler`] and builds the service. Used by hand, the main
@@ -7,7 +11,7 @@
 //!
 //! - [`MessageRouter`], a [`MessageHandler`] that maps method names to closures;
 //! - [`WebSocketServiceBuilder`], which turns a handler and an [`AuthProvider`] into a service,
-//!   with limits on message size, connections and subscriptions, keepalive, and periodic
+//!   with limits on message size, subscriptions and connections, also of one caller, keepalive, and periodic
 //!   re-validation of the connection's token;
 //! - [`service::websocket_handler`], the Axum handler that serves a [`WebSocketService`];
 //! - [`DefaultConnectionManager`], which tracks connections and topic subscriptions and sends or
@@ -28,6 +32,7 @@
 //! [README]: https://github.com/JedimEmO/rust-api-stack/blob/master/crates/rpc/bidirectional/ras-jsonrpc-bidirectional-server/README.md
 //! [macro guide]: https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/macros/bidirectional-jsonrpc-service.md
 
+mod callers;
 pub mod connection;
 pub mod error;
 pub mod handler;
@@ -41,6 +46,7 @@ pub mod upgrade;
 #[path = "private.rs"]
 pub mod __private;
 
+pub use callers::{CallerLimits, CallerSlot, CallerSlots};
 pub use connection::{
     ChannelMessageSender, ConnectionContext, OutboundMessage, SubscriptionPolicy,
 };

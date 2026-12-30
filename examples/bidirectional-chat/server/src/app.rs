@@ -4,15 +4,16 @@ use crate::{
     config::Config,
 };
 use anyhow::Result;
-use axum::{Router, routing::get};
-use bidirectional_chat_api::auth::ChatAuthServiceBuilder;
-use bidirectional_chat_api::{ChatServiceBuilder, ChatServiceHandler};
+use axum::{
+    Router,
+    http::{
+        HeaderValue, Method,
+        header::{AUTHORIZATION, CONTENT_TYPE},
+    },
+};
+use bidirectional_chat_api::{ChatBuilder, auth::ChatAuthServiceBuilder, rest::ChatApiBuilder};
 use ras_identity_local::LocalUserProvider;
 use ras_identity_session::{JwtAlgorithm, JwtAuthProvider, SessionConfig, SessionService};
-use ras_jsonrpc_bidirectional_server::{
-    DefaultConnectionManager,
-    service::{BuiltWebSocketService, websocket_handler},
-};
 use std::sync::Arc;
 use tower_http::cors::CorsLayer;
 use tracing::{debug, error, info};
@@ -24,14 +25,13 @@ pub struct ApplicationDependencies {
     pub seed_development_users: bool,
 }
 
-/// The assembled router and handles for session revocation and connection management.
+/// The assembled router, and the sessions behind it.
 pub struct ChatApplication {
     pub router: Router,
     pub session_service: Arc<SessionService>,
-    pub connection_manager: Arc<DefaultConnectionManager>,
 }
 
-/// Assemble the REST and WebSocket application without binding a socket.
+/// Assemble the application without binding a socket.
 ///
 /// The supplied configuration must pass [`Config::validate`].
 pub async fn build_application(
@@ -95,19 +95,15 @@ pub async fn build_application(
     }
 
     // Create session service from configuration
-    let session_config = SessionConfig {
-        jwt_secret: config.auth.jwt_secret.clone(),
-        jwt_ttl: std::time::Duration::from_secs(
-            u64::try_from(config.auth.jwt_ttl_seconds).unwrap_or(0),
-        ),
-        enforce_active_sessions: true,
-        algorithm: JwtAlgorithm::from_name(&config.auth.jwt_algorithm)
-            .unwrap_or(JwtAlgorithm::HS256),
-        iss: Some("bidirectional-chat".to_string()),
-        aud: Some("bidirectional-chat".to_string()),
-        require_iss_aud: true,
-        max_sessions_per_user: ras_identity_session::DEFAULT_MAX_SESSIONS_PER_USER,
-    };
+    let jwt_ttl = u64::try_from(config.auth.jwt_ttl_seconds).unwrap_or(0);
+    let mut session_config = SessionConfig::new(
+        &config.auth.jwt_secret,
+        "bidirectional-chat",
+        "bidirectional-chat",
+    )?
+    .with_jwt_ttl(std::time::Duration::from_secs(jwt_ttl));
+    session_config.algorithm =
+        JwtAlgorithm::from_name(&config.auth.jwt_algorithm).unwrap_or(JwtAlgorithm::HS256);
     info!(
         "Creating session service with JWT TTL: {} seconds",
         config.auth.jwt_ttl_seconds
@@ -127,28 +123,29 @@ pub async fn build_application(
     // Create JWT auth provider
     let auth_provider = Arc::new(JwtAuthProvider::new(session_service.clone()));
 
-    // Create connection manager
-    let connection_manager = Arc::new(DefaultConnectionManager::new());
-
-    // Create chat server with configuration
-    let chat_server =
-        ChatServer::new_with_rate_limit(config.chat.clone(), config.rate_limit.clone())
-            .await
-            .map_err(|e| {
-                error!("Failed to create chat server: {}", e);
-                e
-            })?;
-
-    // Build the WebSocket service around the shared connection manager, so
-    // the rest of the server can send through the same one.
-    let ws_service = ChatServiceBuilder::new(chat_server, auth_provider.as_ref().clone())
-        .require_auth(true)
-        .build_with_manager(connection_manager.clone());
+    // The rooms are channels, and the rest of the chat is REST. Both are the same server.
+    let chat_server = ChatServer::new(config.chat.clone(), config.rate_limit.clone())
+        .await
+        .inspect_err(|error| error!("Failed to create chat server: {error:#}"))?;
+    let room_router = ChatBuilder::new(chat_server.clone())
+        .auth_provider(auth_provider.as_ref().clone())
+        .build();
+    let chat_router = ChatApiBuilder::new(chat_server)
+        .auth_provider(auth_provider.as_ref().clone())
+        .build();
 
     // Create auth handlers with the shared identity provider
     let auth_handlers = AuthHandlers {
         session_service: session_service.clone(),
         identity_provider: identity_provider.clone(),
+        reserved_usernames: Arc::new(
+            config
+                .admin
+                .users
+                .iter()
+                .map(|user| user.username.clone())
+                .collect(),
+        ),
     };
 
     // Build REST service using the macro-generated builder
@@ -161,36 +158,29 @@ pub async fn build_application(
         .auth_provider(auth_provider.as_ref().clone())
         .build();
 
-    // Create WebSocket endpoint
-    type ChatServiceType = BuiltWebSocketService<
-        ChatServiceHandler<ChatServer, DefaultConnectionManager>,
-        JwtAuthProvider,
-        DefaultConnectionManager,
-    >;
-    let ws_router = Router::new()
-        .route("/ws", get(websocket_handler::<ChatServiceType>))
-        .with_state(ws_service);
-
     // Configure CORS based on configuration
     let cors_layer = if config.server.cors.allow_any_origin {
         CorsLayer::permissive()
     } else {
-        let mut cors = CorsLayer::new();
-        for origin in &config.server.cors.allowed_origins {
-            cors = cors.allow_origin(origin.parse::<axum::http::HeaderValue>().unwrap());
-        }
-        cors
+        let origins = config.server.cors.allowed_origins.iter();
+        let origins: Vec<HeaderValue> = origins
+            .map(|origin| origin.parse())
+            .collect::<Result<_, _>>()?;
+        CorsLayer::new()
+            .allow_origin(origins)
+            .allow_methods([Method::GET, Method::POST, Method::PUT])
+            .allow_headers([AUTHORIZATION, CONTENT_TYPE])
     };
 
     // Combine all routers
     let app = Router::new()
         .merge(auth_router)
-        .merge(ws_router)
+        .merge(room_router)
+        .merge(chat_router)
         .layer(cors_layer);
 
     Ok(ChatApplication {
         router: app,
         session_service,
-        connection_manager,
     })
 }

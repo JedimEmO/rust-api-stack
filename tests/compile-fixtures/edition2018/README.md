@@ -1,7 +1,7 @@
 # compile-fixture-edition2018
 
 A consumer crate on Rust edition 2018 that uses `jsonrpc_service!` and `rest_service!`
-with OpenRPC, OpenAPI and authored examples.
+with OpenRPC, OpenAPI, authored examples and resource checks.
 It only has to compile, in each feature set CI checks:
 none, `client`, `server`, and `client` for `wasm32-unknown-unknown`.
 

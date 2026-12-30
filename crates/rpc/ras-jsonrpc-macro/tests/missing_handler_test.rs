@@ -19,11 +19,7 @@ impl AuthProvider for TestAuthProvider {
     fn authenticate(&self, token: String) -> AuthFuture<'_> {
         Box::pin(async move {
             if token == "valid-token" {
-                Ok(AuthenticatedUser {
-                    user_id: "test-user".to_string(),
-                    permissions: ["admin".to_string()].into_iter().collect(),
-                    metadata: None,
-                })
+                Ok(AuthenticatedUser::new("test-user").with_permissions(["admin"]))
             } else {
                 Err(AuthError::InvalidToken)
             }

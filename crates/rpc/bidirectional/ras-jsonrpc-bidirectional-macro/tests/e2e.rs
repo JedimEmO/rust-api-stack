@@ -2,8 +2,9 @@
 //!
 //! These tests avoid binding sockets by exercising the generated service handler
 //! through the server message loop using an in-memory WebSocket adapter.
+#![allow(deprecated)]
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::future;
 use std::sync::Arc;
 
@@ -299,14 +300,11 @@ async fn run_generated_handler_with_provider(
 }
 
 fn test_user(user_id: &str, permissions: &[&str]) -> AuthenticatedUser {
-    AuthenticatedUser {
-        user_id: user_id.to_string(),
-        permissions: permissions
+    AuthenticatedUser::new(user_id).with_permissions(
+        permissions
             .iter()
-            .map(|permission| (*permission).to_string())
-            .collect::<HashSet<_>>(),
-        metadata: None,
-    }
+            .map(|permission| (*permission).to_string()),
+    )
 }
 
 fn response_from(messages: &[BidirectionalMessage]) -> &JsonRpcResponse {

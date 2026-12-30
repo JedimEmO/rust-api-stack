@@ -1,5 +1,9 @@
 # ras-jsonrpc-bidirectional-types
 
+> **Deprecated.** Use [`channel_service!`](../../../../documentation/src/macros/channel-service.md) for typed messages over a WebSocket.
+> It checks every message like a REST endpoint checks a request, and the handler owns the conversation.
+> This crate gets security fixes only.
+
 The types shared by the bidirectional JSON-RPC server and client:
 the WebSocket message format, connection identity, and the connection manager trait.
 
@@ -23,6 +27,7 @@ Applications otherwise use them through
 | `ConnectionId` | A connection's identity, backed by a UUID. |
 | `ConnectionInfo` | What the server knows about a connection: its user, subscriptions, metadata and connect time. |
 | `ConnectionManager` | Trait for tracking connections and sending or broadcasting to them. |
+| `TenantConnectionManager` | The connections and topics of one tenant, behind the same trait. |
 | `MessageSender` | Trait for sending messages on one connection; `MessageSenderExt` adds helpers such as `send_notification`. |
 | `BidirectionalError` | The error type of this crate; `Result<T>` is the matching alias. |
 

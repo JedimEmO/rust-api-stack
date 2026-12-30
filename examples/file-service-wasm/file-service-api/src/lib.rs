@@ -27,25 +27,25 @@ file_service!({
     openapi: true,
     endpoints: [
         UPLOAD UNAUTHORIZED upload multipart {
-            max_total_bytes: 104857600,
+            max_total_bytes: 10485760,
             reject_unknown_fields: true,
             parts: [
                 file file {
                     required: true,
                     max_count: 1,
-                    max_bytes: 104857600,
+                    max_bytes: 10485760,
                     filename: optional,
                 },
             ],
         } -> UploadResponse,
         UPLOAD WITH_PERMISSIONS(["user"]) upload_profile_picture multipart {
-            max_total_bytes: 104857600,
+            max_total_bytes: 10485760,
             reject_unknown_fields: true,
             parts: [
                 file file {
                     required: true,
                     max_count: 1,
-                    max_bytes: 104857600,
+                    max_bytes: 10485760,
                     content_types: ["image/png", "image/jpeg", "image/webp"],
                     filename: required,
                 },
@@ -174,7 +174,7 @@ mod tests {
         assert_eq!(public_upload_schema["required"], json!(["file"]));
         assert_eq!(
             public_upload["x-ras-file"]["maxTotalBytes"],
-            json!(104857600)
+            json!(10485760)
         );
         assert!(public_upload.get("security").is_none());
 

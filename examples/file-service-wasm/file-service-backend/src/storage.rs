@@ -49,16 +49,14 @@ impl FileStorage {
         match owner {
             None => Ok(self.base_path.join("public")),
             Some(owner) => {
-                // The owner id becomes a path segment: restrict it to a safe
-                // charset instead of trusting arbitrary subject strings.
-                if owner.is_empty()
-                    || !owner
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-                {
+                // The owner id becomes a path segment. A session's user ID looks like
+                // `local:alice`, and a subject may hold any character, so it is written as
+                // hex: safe on every file system, and different for every owner.
+                if owner.is_empty() {
                     anyhow::bail!("invalid owner id");
                 }
-                Ok(self.base_path.join("users").join(owner))
+                let segment: String = owner.bytes().map(|byte| format!("{byte:02x}")).collect();
+                Ok(self.base_path.join("users").join(segment))
             }
         }
     }
@@ -157,6 +155,25 @@ impl FileStorage {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[tokio::test]
+    async fn any_user_id_owns_a_folder_of_its_own() {
+        let temp_dir = TempDir::new().expect("temp dir");
+        let storage = FileStorage::new(temp_dir.path());
+        let owners = ["local:alice", "google:alice", "../bob", "a/b"];
+        for owner in owners {
+            let saved = storage
+                .save_file(owner.into(), "note.txt", None, Some(owner))
+                .await
+                .expect("save file");
+            assert!(saved.stored_path.starts_with(temp_dir.path().join("users")));
+            assert!(!saved.stored_path.to_string_lossy().contains(".."));
+            for reader in owners {
+                let read = storage.get_file(&saved.id, Some(reader)).await;
+                assert_eq!(read.is_ok(), reader == owner, "{reader} reads {owner}");
+            }
+        }
+    }
 
     #[tokio::test]
     async fn save_file_writes_bytes_and_returns_metadata() {
@@ -313,14 +330,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn save_file_rejects_path_like_owner_ids() {
+    async fn save_file_rejects_an_empty_owner_id() {
         let temp_dir = TempDir::new().expect("temp dir");
         let storage = FileStorage::new(temp_dir.path());
 
         let error = storage
-            .save_file(b"x".to_vec(), "x.txt", None, Some("../escape"))
+            .save_file(b"x".to_vec(), "x.txt", None, Some(""))
             .await
-            .expect_err("path-like owner must be rejected");
+            .expect_err("an empty owner must be rejected");
         assert!(error.to_string().contains("invalid owner id"));
     }
 }

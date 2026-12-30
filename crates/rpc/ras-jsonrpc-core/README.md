@@ -7,7 +7,7 @@ The generated server code needs auth types, the version migration trait and `tra
 which live in three different crates.
 This crate re-exports them under one path, `ras_jsonrpc_core`,
 so your API crate declares one dependency for them instead of three.
-It has no code of its own.
+Its own code is small: it turns the errors of a handler or a check into JSON-RPC errors.
 The generated code still names `ras-jsonrpc-types` directly for the wire types,
 which clients use too, so an API crate depends on both.
 
@@ -30,7 +30,7 @@ The crate has no Cargo features.
 
 ```toml
 [dependencies]
-ras-jsonrpc-core = "0.3"
+ras-jsonrpc-core = "0.4"
 ```
 
 An API crate that also builds clients, including wasm clients,
@@ -45,7 +45,7 @@ The generated server hands the credential to an `AuthProvider`.
 
 ```rust
 use ras_jsonrpc_core::{AuthError, AuthFuture, AuthProvider, AuthenticatedUser};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 struct StaticTokenAuthProvider {
     users_by_token: HashMap<String, AuthenticatedUser>,
@@ -65,11 +65,7 @@ impl AuthProvider for StaticTokenAuthProvider {
 let mut users_by_token = HashMap::new();
 users_by_token.insert(
     "admin-token".to_string(),
-    AuthenticatedUser {
-        user_id: "admin-user".to_string(),
-        permissions: HashSet::from(["admin".to_string(), "user".to_string()]),
-        metadata: None,
-    },
+    AuthenticatedUser::new("admin-user").with_permissions(["admin", "user"]),
 );
 
 let auth_provider = StaticTokenAuthProvider { users_by_token };
@@ -78,7 +74,9 @@ let auth_provider = StaticTokenAuthProvider { users_by_token };
 `check_permissions` has a default implementation:
 the user passes when they hold every permission in the list.
 `WITH_PERMISSIONS(["a"] | ["b"])` checks each group in turn.
-Override `check_permissions` when permissions depend on a tenant, a role or an external policy.
+Override `check_permissions` when permissions depend on a role or an external policy.
+It does not see the request, so rules about a single resource, such as its owner or tenant, go in an
+[`authorize_<resource>`](https://github.com/JedimEmO/rust-api-stack/blob/master/documentation/src/resource-access.md) method.
 
 For JWT sessions, `JwtAuthProvider` from `ras-identity-session` implements this trait;
 see the [identity and sessions chapter](../../../documentation/src/identity-and-sessions.md).
@@ -89,7 +87,8 @@ see the [identity and sessions chapter](../../../documentation/src/identity-and-
 It is a server-side type and does not implement `Serialize`.
 Its `Display` text names the required permissions and only the *number* of permissions the caller holds,
 so logging it does not leak the caller's grants.
-The generated server answers `TokenExpired` with `-32003`, any other authentication failure with `-32001`,
+The generated server answers `TokenExpired` with `-32003`, `Internal` with `-32006`,
+any other authentication failure with `-32001`,
 and a failed permission check with `-32002`, and never sends `has` to the client.
 
 ## Using it with the generated service
@@ -156,7 +155,7 @@ Notice how the handler signature follows the auth level.
 and `WITH_PERMISSIONS` handlers get the `AuthenticatedUser` that passed the check.
 
 A handler error reaches the client as `-32603 "Internal error"` with no detail,
-unless the handler returns a `PublicRpcError`;
+unless the handler returns a `PublicRpcError` or an `AccessError`;
 see [`ras-jsonrpc-types`](../ras-jsonrpc-types/README.md#errors-a-handler-sends-to-the-client).
 
 ## Cookie auth

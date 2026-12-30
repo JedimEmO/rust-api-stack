@@ -61,6 +61,10 @@ rest_service!({
     openapi: true,
     serve_docs: true,
     docs_path: "/docs",
+    resources: {
+        /// The tasks of one user.
+        task_list(user_id: String): [read, write],
+    },
     endpoints: [
         // Public endpoints
         GET UNAUTHORIZED users() -> UsersResponse,
@@ -86,15 +90,24 @@ rest_service!({
         },
 
         // Admin endpoints
-        POST WITH_PERMISSIONS(["admin"]) users(CreateUserRequest) -> User,
-        PUT WITH_PERMISSIONS(["admin"]) users/{id: String}(UpdateUserRequest) -> User,
-        DELETE WITH_PERMISSIONS(["admin"]) users/{id: String}() -> (),
+        POST WITH_PERMISSIONS(["admin"]) users(CreateUserRequest) -> User { access: permission_only },
+        PUT WITH_PERMISSIONS(["admin"]) users/{id: String}(UpdateUserRequest) -> User { access: permission_only },
+        DELETE WITH_PERMISSIONS(["admin"]) users/{id: String}() -> () { access: permission_only },
 
-        // User endpoints for tasks
-        GET WITH_PERMISSIONS(["user"]) users/{user_id: String}/tasks() -> TasksResponse,
-        POST WITH_PERMISSIONS(["user"]) users/{user_id: String}/tasks(CreateTaskRequest) -> Task,
-        PUT WITH_PERMISSIONS(["user"]) users/{user_id: String}/tasks/{task_id: String}(UpdateTaskRequest) -> Task,
-        DELETE WITH_PERMISSIONS(["user"]) users/{user_id: String}/tasks/{task_id: String}() -> (),
+        // Task endpoints. The `user` permission admits every user, so the server also asks
+        // whether this one may use the list in the path.
+        GET WITH_PERMISSIONS(["user"]) users/{user_id: String}/tasks() -> TasksResponse {
+            access: task_list.read(user_id),
+        },
+        POST WITH_PERMISSIONS(["user"]) users/{user_id: String}/tasks(CreateTaskRequest) -> Task {
+            access: task_list.write(user_id),
+        },
+        PUT WITH_PERMISSIONS(["user"]) users/{user_id: String}/tasks/{task_id: String}(UpdateTaskRequest) -> Task {
+            access: task_list.write(user_id),
+        },
+        DELETE WITH_PERMISSIONS(["user"]) users/{user_id: String}/tasks/{task_id: String}() -> () {
+            access: task_list.write(user_id),
+        },
 
         // New endpoints with query parameters for pagination and search
         /// Search users by name.
@@ -107,7 +120,9 @@ rest_service!({
                 },
             ],
         },
-        GET WITH_PERMISSIONS(["user"]) users/{user_id: String}/tasks/search ? completed: Option<bool> & page: Option<u32> & per_page: Option<u32> () -> TasksResponse,
+        GET WITH_PERMISSIONS(["user"]) users/{user_id: String}/tasks/search ? completed: Option<bool> & page: Option<u32> & per_page: Option<u32> () -> TasksResponse {
+            access: task_list.read(user_id),
+        },
     ]
 });
 
@@ -322,7 +337,8 @@ mod tests {
 mod permission_manifest_tests {
     use super::*;
     use ras_permission_manifest::{
-        AuthRequirementInfo, OperationKind, PermissionSet, TransportKind, WireTarget,
+        AuthRequirementInfo, OperationKind, PermissionManifest, PermissionSet, TransportKind,
+        WireTarget,
     };
 
     #[test]
@@ -352,6 +368,22 @@ mod permission_manifest_tests {
                     all_of: vec!["admin".to_string()],
                 }],
             }
+        );
+    }
+
+    /// The admin endpoints are the only ones that rely on the permission alone. An endpoint
+    /// added without a check has to be added here, where a reviewer sees it.
+    #[test]
+    fn only_the_admin_endpoints_have_no_resource_check() {
+        let manifest =
+            PermissionManifest::from_services([generate_userservice_permission_manifest()]);
+        let unchecked: Vec<_> = manifest
+            .unchecked_operations()
+            .map(|(_, operation)| operation.operation_name.as_str())
+            .collect();
+        assert_eq!(
+            unchecked,
+            ["delete_users_by_id", "post_users", "put_users_by_id"]
         );
     }
 

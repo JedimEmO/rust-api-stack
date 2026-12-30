@@ -1,11 +1,23 @@
 use axum::Router;
 use oauth2_demo_api::*;
+use ras_identity_session::SessionService;
 use ras_jsonrpc_core::{AuthProvider, AuthenticatedUser};
+use std::sync::Arc;
 use tracing::info;
 
-struct GoogleOAuth2ServiceImpl;
+struct GoogleOAuth2ServiceImpl {
+    sessions: Arc<SessionService>,
+}
 
 impl GoogleOAuth2ServiceTrait for GoogleOAuth2ServiceImpl {
+    async fn sign_out(
+        &self,
+        user: &AuthenticatedUser,
+        _request: (),
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(self.sessions.end_session(user).await?)
+    }
+
     async fn get_user_info(
         &self,
         user: &AuthenticatedUser,
@@ -149,8 +161,9 @@ impl GoogleOAuth2ServiceTrait for GoogleOAuth2ServiceImpl {
 /// Create the API router with all the service handlers
 pub fn create_api_router<A: AuthProvider + Clone + Send + Sync + 'static>(
     auth_provider: A,
+    sessions: Arc<SessionService>,
 ) -> Router<()> {
-    GoogleOAuth2ServiceBuilder::new(GoogleOAuth2ServiceImpl)
+    GoogleOAuth2ServiceBuilder::new(GoogleOAuth2ServiceImpl { sessions })
         .base_url("/rpc")
         .auth_provider(auth_provider)
         .build()
@@ -160,6 +173,7 @@ pub fn create_api_router<A: AuthProvider + Clone + Send + Sync + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ras_identity_session::SessionConfig;
     use ras_jsonrpc_core::{AuthFuture, AuthenticatedUser};
     use std::collections::HashSet;
 
@@ -181,11 +195,7 @@ mod tests {
         fn authenticate(&self, _token: String) -> AuthFuture<'_> {
             let permissions = self.permissions.clone();
             Box::pin(async move {
-                Ok(AuthenticatedUser {
-                    user_id: "test_user".to_string(),
-                    permissions,
-                    metadata: None,
-                })
+                Ok(AuthenticatedUser::new("test_user").with_permissions(permissions))
             })
         }
     }
@@ -194,7 +204,10 @@ mod tests {
     fn test_service_compilation() {
         // This test ensures that the service compiles and can be instantiated
         let auth_provider = MockAuthProvider::new(vec!["user:read"]);
-        let _router = create_api_router(auth_provider);
+        let config =
+            SessionConfig::new("3f9c1e7a5b8d2046e1c7a9f3b5d80264c8e0a2f4", "demo", "demo").unwrap();
+        let sessions = Arc::new(SessionService::new(config).unwrap());
+        let _router = create_api_router(auth_provider, sessions);
         // If this compiles, the service definition is valid
     }
 }

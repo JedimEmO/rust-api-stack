@@ -38,6 +38,20 @@ pub trait MessageHandler: Send + Sync + 'static {
         Ok(false)
     }
 
+    /// The name under which this connection's subscription to `topic` is kept, or `None` when the
+    /// connection cannot have one.
+    ///
+    /// Every topic a client names goes through this first, and the other methods get the result.
+    /// The default keeps the client's name. A service with tenants returns one that is different
+    /// for every tenant, from `ras_jsonrpc_bidirectional_types::tenant::tenant_topic`.
+    async fn scope_topic(
+        &self,
+        topic: String,
+        _context: &Arc<ConnectionContext>,
+    ) -> Option<String> {
+        Some(topic)
+    }
+
     /// Handle subscription requests
     async fn handle_subscribe(
         &self,

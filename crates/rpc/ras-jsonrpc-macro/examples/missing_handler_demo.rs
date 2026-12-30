@@ -23,11 +23,7 @@ impl AuthProvider for DemoAuthProvider {
     fn authenticate(&self, token: String) -> AuthFuture<'_> {
         Box::pin(async move {
             if token == "demo-token" {
-                Ok(AuthenticatedUser {
-                    user_id: "demo-user".to_string(),
-                    permissions: ["user".to_string()].into_iter().collect(),
-                    metadata: None,
-                })
+                Ok(AuthenticatedUser::new("demo-user").with_permissions(["user"]))
             } else {
                 Err(AuthError::InvalidToken)
             }

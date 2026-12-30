@@ -7,7 +7,6 @@ use axum::http::Extensions;
 use ras_auth_core::{AuthError, AuthFuture, AuthProvider, AuthenticatedUser};
 use ras_file_core::{DownloadResponse, FileRequestContext};
 use ras_file_macro::file_service;
-use std::collections::HashSet;
 
 /// What a transport layer knows about the connection, such as a mutual-TLS peer.
 #[derive(Clone)]
@@ -29,11 +28,9 @@ impl AuthProvider for PeerBound {
     ) -> AuthFuture<'a> {
         Box::pin(async move {
             match extensions.get::<Peer>() {
-                Some(Peer(peer)) if token == "good" => Ok(AuthenticatedUser {
-                    user_id: (*peer).to_string(),
-                    permissions: HashSet::from(["admin".to_string()]),
-                    metadata: None,
-                }),
+                Some(Peer(peer)) if token == "good" => {
+                    Ok(AuthenticatedUser::new(*peer).with_permissions(["admin"]))
+                }
                 _ => Err(AuthError::InvalidToken),
             }
         })

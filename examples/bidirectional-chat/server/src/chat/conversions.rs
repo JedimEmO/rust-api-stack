@@ -1,5 +1,5 @@
 use crate::persistence::PersistedUserProfile;
-use bidirectional_chat_api::*;
+use bidirectional_chat_api::rest::*;
 
 pub(super) fn persisted_cat_breed(breed: CatBreed) -> &'static str {
     match breed {
@@ -103,5 +103,3 @@ pub(super) fn user_profile_from_persisted(persisted: &PersistedUserProfile) -> U
         last_seen: persisted.last_seen.to_string(),
     }
 }
-
-// Chat server state

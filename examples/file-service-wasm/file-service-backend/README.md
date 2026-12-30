@@ -48,13 +48,14 @@ curl -H 'Authorization: Bearer validtoken' \
 ## Storage
 
 Each upload gets a UUID as its file id.
-Public uploads land in `public/` and authenticated uploads in `users/{user_id}/`,
-so `download_secure` only finds files the same user uploaded:
+Public uploads land in `public/` and authenticated uploads in `users/{user_id in hex}/`,
+so `download_secure` only finds files the same user uploaded.
+Hex keeps an ID such as `local:alice` or `../bob` a plain folder name:
 
 ```text
 uploads/
 ├── public/{uuid}.{ext}
-└── users/testuser/{uuid}.{ext}
+└── users/7465737475736572/{uuid}.{ext}
 ```
 
 The original extension is kept when it is one of a short list of safe types, such as `txt`, `png` or `pdf`;

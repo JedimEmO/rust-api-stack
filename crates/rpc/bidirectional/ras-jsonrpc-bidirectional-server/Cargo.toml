@@ -1,6 +1,6 @@
 [package]
 name = "ras-jsonrpc-bidirectional-server"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.95"
 description = "WebSocket server implementation for bidirectional JSON-RPC communication"
@@ -25,9 +25,9 @@ jiff = { workspace = true }
 uuid = { workspace = true }
 
 # Internal dependencies
-ras-auth-core = { path = "../../../core/ras-auth-core", version = "0.3.0" }
-ras-jsonrpc-types = { path = "../../ras-jsonrpc-types", version = "0.3.0" }
-ras-jsonrpc-bidirectional-types = { path = "../ras-jsonrpc-bidirectional-types", version = "0.4.0" }
+ras-auth-core = { path = "../../../core/ras-auth-core", version = "0.4.0" }
+ras-jsonrpc-types = { path = "../../ras-jsonrpc-types", version = "0.3.1" }
+ras-jsonrpc-bidirectional-types = { path = "../ras-jsonrpc-bidirectional-types", version = "0.5.0" }
 
 # WebSocket specific dependencies
 futures = { workspace = true }
@@ -36,6 +36,6 @@ futures = { workspace = true }
 dashmap = { workspace = true }
 
 [dev-dependencies]
-ras-jsonrpc-types = { path = "../../ras-jsonrpc-types", version = "0.3.0" }
+ras-jsonrpc-types = { path = "../../ras-jsonrpc-types", version = "0.3.1" }
 tokio = { workspace = true, features = ["test-util", "net", "rt-multi-thread", "macros"] }
 tokio-tungstenite = { workspace = true }

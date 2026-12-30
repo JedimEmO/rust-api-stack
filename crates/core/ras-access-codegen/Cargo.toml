@@ -1,0 +1,16 @@
+[package]
+name = "ras-access-codegen"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "The resource access syntax shared by the Rust API Stack service macros, and the code generated for it"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/JedimEmO/rust-api-stack"
+readme = "README.md"
+categories = ["development-tools::procedural-macro-helpers", "authentication"]
+keywords = ["authorization", "access-control", "macro", "api"]
+
+[dependencies]
+proc-macro2 = { workspace = true }
+quote = { workspace = true }
+syn = { workspace = true, features = ["full"] }

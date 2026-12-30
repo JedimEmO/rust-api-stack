@@ -1,5 +1,6 @@
 //! Revalidation and keepalive policy for a connection.
 
+use axum::http::Extensions;
 use ras_auth_core::AuthProvider;
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,6 +20,8 @@ pub struct AuthRevalidation {
     pub auth_provider: Arc<dyn AuthProvider>,
     /// Token captured at upgrade time
     pub token: String,
+    /// Extensions of the upgrade request, which the provider gets with the token again
+    pub extensions: Extensions,
     /// How often to re-validate
     pub interval: Duration,
     /// What to do when re-validation succeeds but the permission set changed

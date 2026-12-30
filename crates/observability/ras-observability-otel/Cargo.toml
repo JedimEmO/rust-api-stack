@@ -1,6 +1,6 @@
 [package]
 name = "ras-observability-otel"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.95"
 description = "OpenTelemetry implementation for Rust API Stack observability"
@@ -12,8 +12,8 @@ categories = ["web-programming", "development-tools::profiling"]
 keywords = ["opentelemetry", "otel", "metrics", "prometheus", "observability"]
 
 [dependencies]
-ras-observability-core = { path = "../../core/ras-observability-core", version = "0.2.0" }
-ras-auth-core = { path = "../../core/ras-auth-core", version = "0.3.0" }
+ras-observability-core = { path = "../../core/ras-observability-core", version = "0.3.0" }
+ras-auth-core = { path = "../../core/ras-auth-core", version = "0.4.0" }
 
 # OpenTelemetry dependencies
 opentelemetry = { workspace = true }

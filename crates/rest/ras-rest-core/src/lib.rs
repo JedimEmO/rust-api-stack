@@ -7,6 +7,8 @@
 //! - [`RestError`] carries a status and the message the client sees. An
 //!   internal error attached with [`RestError::with_internal`] is logged by
 //!   the generated server and never sent to the client.
+//! - [`AccessError`] converts into [`RestError`], so a handler can use `?` on
+//!   an `authorize_<resource>` method.
 //! - [`RestResultExt`] and [`IntoRestError`] convert ordinary errors into
 //!   [`RestError`].
 //! - [`VersionMigration`] is re-exported from `ras-version-core` for
@@ -22,7 +24,8 @@ use thiserror::Error;
 
 // Re-export authentication types for convenience
 pub use ras_auth_core::{
-    AuthError, AuthProvider, AuthResult, AuthenticatedUser, sanitize_log_detail,
+    AccessError, AccessResult, AuthError, AuthProvider, AuthResult, AuthenticatedUser,
+    sanitize_log_detail,
 };
 /// Why a generated OpenAPI document could not be built.
 pub use ras_spec_components::SpecGenerationError;
@@ -159,6 +162,18 @@ impl RestError {
     /// Create a 503 Service Unavailable error.
     pub fn service_unavailable(message: impl Into<String>) -> Self {
         Self::new(503, message)
+    }
+}
+
+/// The response to a denied access check: `404`, `403`, or `500` for a check
+/// that could not be made and for any outcome this crate does not know.
+impl From<AccessError> for RestError {
+    fn from(error: AccessError) -> Self {
+        match error {
+            AccessError::NotFound => Self::not_found("Not found"),
+            AccessError::Forbidden => Self::forbidden("Forbidden"),
+            error => Self::with_internal(500, "Internal server error", error),
+        }
     }
 }
 
@@ -303,5 +318,21 @@ mod tests {
                 .to_string(),
             "database down"
         );
+    }
+
+    #[test]
+    fn access_errors_map_to_statuses_and_hide_the_cause() {
+        let denied = RestError::from(AccessError::NotFound);
+        assert_eq!((denied.status, denied.message.as_str()), (404, "Not found"));
+
+        let denied = RestError::from(AccessError::Forbidden);
+        assert_eq!((denied.status, denied.message.as_str()), (403, "Forbidden"));
+
+        let failed = RestError::from(AccessError::internal("dsn=postgres://user:pw@host"));
+        assert_eq!(
+            (failed.status, failed.message.as_str()),
+            (500, "Internal server error")
+        );
+        assert!(failed.internal_error.is_some());
     }
 }

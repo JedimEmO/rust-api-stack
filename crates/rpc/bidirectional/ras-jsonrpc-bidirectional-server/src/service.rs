@@ -1,8 +1,8 @@
 //! WebSocket service implementation with builder pattern
 
 use crate::{
-    ConnectionContext, DefaultConnectionManager, MessageHandler, MessageRouter, ServerError,
-    ServerResult, WebSocketHandler, WebSocketUpgrade,
+    CallerLimits, CallerSlot, CallerSlots, ConnectionContext, DefaultConnectionManager,
+    MessageHandler, MessageRouter, ServerError, ServerResult, WebSocketHandler, WebSocketUpgrade,
     connection::ChannelMessageSender,
     handler::{
         AuthRevalidation, AxumWebSocketIo, DEFAULT_AUTH_REVALIDATION_INTERVAL, KeepaliveConfig,
@@ -12,7 +12,7 @@ use crate::{
 };
 use axum::{
     extract::{State, ws::WebSocketUpgrade as AxumWebSocketUpgrade},
-    http::HeaderMap,
+    http::{Extensions, HeaderMap, StatusCode},
     response::Response,
 };
 use bon::Builder;
@@ -85,6 +85,10 @@ pub trait WebSocketService: Clone + Send + Sync + 'static {
     /// unbounded; there is no advisory fallback.
     fn connection_permits(&self) -> Option<Arc<tokio::sync::Semaphore>>;
 
+    /// The connections every caller holds, shared by all clones of the service, so that one
+    /// caller cannot take every connection slot.
+    fn caller_slots(&self) -> Arc<CallerSlots>;
+
     /// Limits on client-initiated subscriptions.
     fn subscription_limits(&self) -> SubscriptionLimits {
         SubscriptionLimits::default()
@@ -109,18 +113,11 @@ pub trait WebSocketService: Clone + Send + Sync + 'static {
         &self,
         upgrade: AxumWebSocketUpgrade,
         headers: HeaderMap,
-    ) -> Result<Response, (axum::http::StatusCode, String)> {
+        extensions: Extensions,
+    ) -> Result<Response, (StatusCode, String)> {
         // Refuse before upgrading when the connection cap is reached. The
         // permit is held by the connection future, so admission is atomic.
-        let permit = match admit_connection(self).await {
-            Ok(permit) => permit,
-            Err(()) => {
-                return Err((
-                    axum::http::StatusCode::SERVICE_UNAVAILABLE,
-                    "Connection limit reached".to_string(),
-                ));
-            }
-        };
+        let permit = take_permit(self).map_err(NoSlot::response)?;
 
         // Enforce the message limit at the transport so an oversized frame is
         // rejected before it is buffered, not after (W2).
@@ -131,47 +128,41 @@ pub trait WebSocketService: Clone + Send + Sync + 'static {
             // Select the real subprotocol so browsers that also offered
             // `token.<jwt>` accept the upgrade without the token being echoed.
             .protocols([crate::upgrade::WS_SUBPROTOCOL]);
-        let ws_upgrade = WebSocketUpgrade::new(upgrade, headers);
+        let ws_upgrade = WebSocketUpgrade::new(upgrade, headers, extensions.clone());
         // Captured pre-upgrade so the connection can periodically re-validate it.
-        let auth_token = ws_upgrade.extract_auth_token();
+        let credential = ws_upgrade
+            .extract_auth_token()
+            .map(|token| Credential { token, extensions });
+        let user = ws_upgrade
+            .admit(&*self.auth_provider(), self.require_auth())
+            .await?;
+        let caller_slot = take_caller_slot(self, user.as_ref()).map_err(NoSlot::response)?;
         let service = self.clone();
 
-        ws_upgrade
-            .on_upgrade_with_auth(
-                &*self.auth_provider(),
-                self.require_auth(),
-                move |socket, user| {
-                    Box::pin(async move {
-                        let _permit = permit;
-                        let mut socket = AxumWebSocketIo::new(socket);
-                        if let Err(e) = run_connection_with_io(
-                            service,
-                            &mut socket,
-                            user,
-                            auth_token,
-                            Admission::Granted,
-                        )
-                        .await
-                        {
-                            error!("WebSocket connection error: {}", e);
-                        }
-                    })
-                },
-            )
-            .await
+        Ok(ws_upgrade.on_upgrade(move |socket| {
+            Box::pin(async move {
+                let mut socket = AxumWebSocketIo::new(socket);
+                let slot = Some((permit, caller_slot));
+                if let Err(e) =
+                    run_connection_with_io(service, &mut socket, user, credential, slot).await
+                {
+                    error!("WebSocket connection error: {}", e);
+                }
+            })
+        }))
     }
 
-    /// Handle an individual WebSocket connection
+    /// Handle an individual WebSocket connection. `credential` is checked again while it is open.
     fn handle_connection(
         &self,
         socket: axum::extract::ws::WebSocket,
         user: Option<ras_auth_core::AuthenticatedUser>,
-        auth_token: Option<String>,
+        credential: Option<Credential>,
     ) -> impl std::future::Future<Output = ServerResult<()>> + Send {
         let service = self.clone();
         async move {
             let mut socket = AxumWebSocketIo::new(socket);
-            run_connection_with_io(service, &mut socket, user, auth_token, Admission::Pending).await
+            run_connection_with_io(service, &mut socket, user, credential, None).await
         }
     }
 
@@ -188,36 +179,73 @@ pub trait WebSocketService: Clone + Send + Sync + 'static {
         S: WebSocketIo + ?Sized + 'a,
     {
         let service = self.clone();
-        async move { run_connection_with_io(service, socket, user, None, Admission::Pending).await }
+        async move { run_connection_with_io(service, socket, user, None, None).await }
     }
 }
 
-/// Whether the caller already holds a connection slot.
-enum Admission {
-    /// `handle_upgrade` admitted the connection and holds its permit.
-    Granted,
-    /// Admission still has to happen (transports that bypass `handle_upgrade`).
-    Pending,
+/// What a caller proved their identity with at the upgrade, for the checks that follow.
+#[derive(Clone)]
+pub struct Credential {
+    /// The bearer token.
+    pub token: String,
+    /// What the server's own layers attached to the upgrade request.
+    pub extensions: Extensions,
 }
 
-/// Take a connection slot. `Ok(Some(permit))` when a cap is configured,
-/// `Ok(None)` when the service runs unbounded, `Err(())` when the cap is
-/// reached.
-async fn admit_connection<Svc: WebSocketService>(
+/// The slots of an admitted connection, held as long as it lives. The permit is `None` when
+/// the service runs unbounded.
+type ConnectionSlot = (Option<tokio::sync::OwnedSemaphorePermit>, CallerSlot);
+
+/// Which connection limit is reached.
+enum NoSlot {
+    Service,
+    Caller,
+}
+
+impl NoSlot {
+    fn message(&self) -> &'static str {
+        match self {
+            NoSlot::Service => "Connection limit reached",
+            NoSlot::Caller => "Too many connections for this caller",
+        }
+    }
+
+    fn response(self) -> (StatusCode, String) {
+        let status = match self {
+            NoSlot::Service => StatusCode::SERVICE_UNAVAILABLE,
+            NoSlot::Caller => StatusCode::TOO_MANY_REQUESTS,
+        };
+        (status, self.message().to_string())
+    }
+}
+
+fn take_permit<Svc: WebSocketService>(
     service: &Svc,
-) -> std::result::Result<Option<tokio::sync::OwnedSemaphorePermit>, ()> {
+) -> Result<Option<tokio::sync::OwnedSemaphorePermit>, NoSlot> {
     match service.connection_permits() {
-        Some(permits) => permits.try_acquire_owned().map(Some).map_err(|_| ()),
+        Some(permits) => permits
+            .try_acquire_owned()
+            .map(Some)
+            .map_err(|_| NoSlot::Service),
         None => Ok(None),
     }
 }
 
+fn take_caller_slot<Svc: WebSocketService>(
+    service: &Svc,
+    user: Option<&ras_auth_core::AuthenticatedUser>,
+) -> Result<CallerSlot, NoSlot> {
+    service.caller_slots().take(user).ok_or(NoSlot::Caller)
+}
+
+/// Runs one connection. `slot` is `None` for transports that bypass `handle_upgrade`; the
+/// limits are checked here then.
 async fn run_connection_with_io<Svc, S>(
     service: Svc,
     socket: &mut S,
     user: Option<ras_auth_core::AuthenticatedUser>,
-    auth_token: Option<String>,
-    admission: Admission,
+    credential: Option<Credential>,
+    slot: Option<ConnectionSlot>,
 ) -> ServerResult<()>
 where
     Svc: WebSocketService,
@@ -226,22 +254,20 @@ where
     let connection_id = ConnectionId::new();
     info!("New WebSocket connection: {}", connection_id);
 
-    // Enforce the connection cap for transports that bypass handle_upgrade.
-    let _permit = match admission {
-        Admission::Granted => None,
-        Admission::Pending => match admit_connection(&service).await {
-            Ok(permit) => permit,
-            Err(()) => {
-                let _ = socket
-                    .send(WebSocketIoMessage::Close(Some(
-                        "connection limit reached".to_string(),
-                    )))
-                    .await;
-                return Err(ServerError::Internal(
-                    "connection limit reached".to_string(),
-                ));
-            }
-        },
+    let slot = match slot {
+        Some(slot) => Ok(slot),
+        None => take_permit(&service)
+            .and_then(|permit| Ok((permit, take_caller_slot(&service, user.as_ref())?))),
+    };
+    let _slot = match slot {
+        Ok(slot) => slot,
+        Err(refused) => {
+            let reason = refused.message().to_string();
+            let _ = socket
+                .send(WebSocketIoMessage::Close(Some(reason.clone())))
+                .await;
+            return Err(ServerError::Internal(reason));
+        }
     };
 
     let channel_capacity = service.message_channel_capacity().max(1);
@@ -250,7 +276,7 @@ where
 
     // An anonymous connection may carry a credential that failed to
     // authenticate; it has nothing to re-validate.
-    let auth_token = auth_token.filter(|_| user.is_some());
+    let credential = credential.filter(|_| user.is_some());
 
     let mut info = ConnectionInfo::new(connection_id);
     if let Some(user) = user.clone() {
@@ -294,10 +320,11 @@ where
 
     // Authenticated connections re-validate their token periodically so
     // revocation/expiry takes effect without waiting for a disconnect.
-    if let Some(token) = auth_token {
+    if let Some(Credential { token, extensions }) = credential {
         handler = handler.with_auth_revalidation(AuthRevalidation {
             auth_provider: service.auth_provider(),
             token,
+            extensions,
             interval: service.auth_revalidation_interval(),
             on_permission_change: service.on_permission_change(),
         });
@@ -389,6 +416,9 @@ pub struct WebSocketServiceBuilder<H, A, M = DefaultConnectionManager> {
     /// Interval between credential re-validations for live connections
     #[builder(default = DEFAULT_AUTH_REVALIDATION_INTERVAL)]
     auth_revalidation_interval: Duration,
+    /// Connections one user, and all anonymous callers together, may hold
+    #[builder(default)]
+    caller_limits: CallerLimits,
     /// Maximum simultaneous connections (`None` = unbounded)
     #[builder(required, default = Some(DEFAULT_MAX_CONNECTIONS))]
     max_connections: Option<usize>,
@@ -426,6 +456,7 @@ where
             connection_permits: self
                 .max_connections
                 .map(|limit| Arc::new(tokio::sync::Semaphore::new(limit))),
+            caller_slots: Arc::new(CallerSlots::new(self.caller_limits)),
             subscription_limits: self.subscription_limits,
             subscription_accounting: Arc::new(SubscriptionAccounting::default()),
             keepalive: self.keepalive,
@@ -454,6 +485,7 @@ where
             connection_permits: self
                 .max_connections
                 .map(|limit| Arc::new(tokio::sync::Semaphore::new(limit))),
+            caller_slots: Arc::new(CallerSlots::new(self.caller_limits)),
             subscription_limits: self.subscription_limits,
             subscription_accounting: Arc::new(SubscriptionAccounting::default()),
             keepalive: self.keepalive,
@@ -473,6 +505,7 @@ pub struct BuiltWebSocketService<H, A, M> {
     auth_revalidation_interval: Duration,
     max_connections: Option<usize>,
     connection_permits: Option<Arc<tokio::sync::Semaphore>>,
+    caller_slots: Arc<CallerSlots>,
     subscription_limits: SubscriptionLimits,
     subscription_accounting: Arc<SubscriptionAccounting>,
     keepalive: KeepaliveConfig,
@@ -492,6 +525,7 @@ impl<H, A, M> Clone for BuiltWebSocketService<H, A, M> {
             max_connections: self.max_connections,
             // Shared, not rebuilt: every clone must draw from the same pool.
             connection_permits: self.connection_permits.clone(),
+            caller_slots: self.caller_slots.clone(),
             subscription_limits: self.subscription_limits,
             subscription_accounting: self.subscription_accounting.clone(),
             keepalive: self.keepalive,
@@ -546,6 +580,10 @@ where
         self.connection_permits.clone()
     }
 
+    fn caller_slots(&self) -> Arc<CallerSlots> {
+        self.caller_slots.clone()
+    }
+
     fn subscription_limits(&self) -> SubscriptionLimits {
         self.subscription_limits
     }
@@ -584,12 +622,13 @@ where
 pub async fn websocket_handler<S>(
     ws: AxumWebSocketUpgrade,
     headers: HeaderMap,
+    extensions: Extensions,
     State(service): State<S>,
-) -> Result<Response, (axum::http::StatusCode, String)>
+) -> Result<Response, (StatusCode, String)>
 where
     S: WebSocketService,
 {
-    service.handle_upgrade(ws, headers).await
+    service.handle_upgrade(ws, headers, extensions).await
 }
 
 #[cfg(test)]
@@ -600,7 +639,7 @@ mod tests {
     use ras_auth_core::{AuthError, AuthenticatedUser};
     use ras_jsonrpc_bidirectional_types::BidirectionalMessage;
     use serde_json::json;
-    use std::collections::{HashSet, VecDeque};
+    use std::collections::VecDeque;
 
     // Mock auth provider for testing
     #[derive(Clone)]
@@ -610,11 +649,7 @@ mod tests {
         fn authenticate(&self, token: String) -> ras_auth_core::AuthFuture<'_> {
             Box::pin(async move {
                 if token == "valid_token" {
-                    Ok(AuthenticatedUser {
-                        user_id: "test_user".to_string(),
-                        permissions: HashSet::new(),
-                        metadata: None,
-                    })
+                    Ok(AuthenticatedUser::new("test_user"))
                 } else {
                     Err(AuthError::InvalidToken)
                 }
@@ -623,11 +658,7 @@ mod tests {
     }
 
     fn test_user() -> AuthenticatedUser {
-        AuthenticatedUser {
-            user_id: "test_user".to_string(),
-            permissions: HashSet::new(),
-            metadata: None,
-        }
+        AuthenticatedUser::new("test_user")
     }
 
     struct InMemorySocket {

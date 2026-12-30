@@ -10,6 +10,7 @@ async fn revalidation_failure_closes_connection() {
         .with_auth_revalidation(AuthRevalidation {
             auth_provider: Arc::new(SequenceAuthProvider::new([])),
             token: "revoked-token".into(),
+            extensions: Default::default(),
             interval: Duration::from_secs(30),
             on_permission_change: PermissionChangePolicy::default(),
         })
@@ -26,7 +27,7 @@ async fn revalidation_failure_closes_connection() {
 #[tokio::test(start_paused = true)]
 async fn revalidation_success_refreshes_cached_user() {
     let context = ctx();
-    context.set_user(auth_user("stale")).await;
+    context.set_user(auth_user("alice")).await;
     let manager = manager_with(&context).await;
     let (_tx, rx) = mpsc::channel(4);
     let mut socket = InMemorySocket::pending();
@@ -34,8 +35,12 @@ async fn revalidation_success_refreshes_cached_user() {
     WebSocketHandler::new(Arc::new(PassThrough), context.clone(), rx, 1024)
         .with_connection_manager(manager.clone())
         .with_auth_revalidation(AuthRevalidation {
-            auth_provider: Arc::new(SequenceAuthProvider::new([Ok(auth_user("fresh"))])),
+            auth_provider: Arc::new(SequenceAuthProvider::new([Ok(auth_user_with(
+                "alice",
+                &["fresh"],
+            ))])),
             token: "valid-token".into(),
+            extensions: Default::default(),
             interval: Duration::from_secs(30),
             on_permission_change: PermissionChangePolicy::default(),
         })
@@ -47,7 +52,7 @@ async fn revalidation_success_refreshes_cached_user() {
     // the second (sequence exhausted) failed, closed the connection and
     // dropped the context's identity.
     let info = manager.get_connection(context.id).await.unwrap().unwrap();
-    assert_eq!(info.user.expect("user").user_id, "fresh");
+    assert!(info.user.expect("user").permissions.contains("fresh"));
     assert!(context.get_user().await.is_none());
     assert!(
         socket
@@ -75,6 +80,7 @@ async fn w1_revalidation_drops_subscriptions_no_longer_authorized() {
         .with_auth_revalidation(AuthRevalidation {
             auth_provider: Arc::new(provider),
             token: "t".into(),
+            extensions: Default::default(),
             interval: Duration::from_secs(30),
             on_permission_change: PermissionChangePolicy::DropSubscriptions,
         })
@@ -144,6 +150,7 @@ async fn w1_close_policy_closes_socket_when_permissions_change() {
         .with_auth_revalidation(AuthRevalidation {
             auth_provider: Arc::new(SequenceAuthProvider::new([Ok(auth_user_with("u", &[]))])),
             token: "t".into(),
+            extensions: Default::default(),
             interval: Duration::from_secs(30),
             on_permission_change: PermissionChangePolicy::Close,
         })
@@ -188,6 +195,7 @@ async fn w1_broadcast_queued_during_revocation_window_is_not_delivered() {
         .with_auth_revalidation(AuthRevalidation {
             auth_provider: Arc::new(SequenceAuthProvider::new([Ok(auth_user_with("u", &[]))])),
             token: "t".into(),
+            extensions: Default::default(),
             interval: Duration::from_secs(30),
             on_permission_change: PermissionChangePolicy::DropSubscriptions,
         })
@@ -249,4 +257,27 @@ async fn handler_without_revalidation_does_not_authenticate() {
 
     let messages = bidirectional_outgoing(&socket);
     assert_eq!(messages.len(), 2);
+}
+
+/// Whatever the policy for changed permissions is, the socket of one user does not become the
+/// socket of another.
+#[tokio::test(start_paused = true)]
+async fn a_token_that_names_another_user_closes_the_connection() {
+    let context = ctx();
+    context.set_user(auth_user("alice")).await;
+    let (_tx, rx) = mpsc::channel(4);
+    let mut socket = InMemorySocket::pending();
+    let started = tokio::time::Instant::now();
+    WebSocketHandler::new(Arc::new(PassThrough), context, rx, 1024)
+        .with_auth_revalidation(AuthRevalidation {
+            auth_provider: Arc::new(SequenceAuthProvider::new([Ok(auth_user("bob"))])),
+            token: "token".into(),
+            extensions: Default::default(),
+            interval: Duration::from_secs(30),
+            on_permission_change: PermissionChangePolicy::default(),
+        })
+        .run_with_io(&mut socket)
+        .await
+        .unwrap();
+    assert_eq!(started.elapsed().as_secs(), 30, "at the first check");
 }

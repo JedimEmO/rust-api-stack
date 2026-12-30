@@ -68,30 +68,18 @@ impl AuthProvider for MockAuthProvider {
                 "user-token" => {
                     let mut permissions = HashSet::new();
                     permissions.insert("user".to_string());
-                    Ok(AuthenticatedUser {
-                        user_id: "user1".to_string(),
-                        permissions,
-                        metadata: None,
-                    })
+                    Ok(AuthenticatedUser::new("user1").with_permissions(permissions))
                 }
                 "admin-token" => {
                     let mut permissions = HashSet::new();
                     permissions.insert("admin".to_string());
-                    Ok(AuthenticatedUser {
-                        user_id: "admin1".to_string(),
-                        permissions,
-                        metadata: None,
-                    })
+                    Ok(AuthenticatedUser::new("admin1").with_permissions(permissions))
                 }
                 "user-hidden-token" => {
                     let mut permissions = HashSet::new();
                     permissions.insert("user".to_string());
                     permissions.insert("hidden:internal".to_string());
-                    Ok(AuthenticatedUser {
-                        user_id: "user2".to_string(),
-                        permissions,
-                        metadata: None,
-                    })
+                    Ok(AuthenticatedUser::new("user2").with_permissions(permissions))
                 }
                 "expired-token" => Err(AuthError::TokenExpired),
                 _ => Err(AuthError::InvalidToken),

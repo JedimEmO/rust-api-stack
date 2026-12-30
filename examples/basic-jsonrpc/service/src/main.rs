@@ -26,21 +26,13 @@ impl AuthProvider for MyAuthProvider {
                 let mut permissions = HashSet::new();
                 permissions.insert("user".to_string());
 
-                Ok(AuthenticatedUser {
-                    user_id: "user123".to_string(),
-                    permissions,
-                    metadata: None,
-                })
+                Ok(AuthenticatedUser::new("user123").with_permissions(permissions))
             } else if token == "admin_token" {
                 let mut permissions = HashSet::new();
                 permissions.insert("user".to_string());
                 permissions.insert("admin".to_string());
 
-                Ok(AuthenticatedUser {
-                    user_id: "admin123".to_string(),
-                    permissions,
-                    metadata: None,
-                })
+                Ok(AuthenticatedUser::new("admin123").with_permissions(permissions))
             } else {
                 Err(ras_jsonrpc_core::AuthError::InvalidToken)
             }
@@ -48,10 +40,10 @@ impl AuthProvider for MyAuthProvider {
     }
 }
 
-// Simple in-memory task storage
+/// The tasks of each user, by user ID and task ID. Nobody sees those of another user.
 #[derive(Clone)]
 struct TaskStorage {
-    tasks: Arc<Mutex<HashMap<String, Task>>>,
+    tasks: Arc<Mutex<HashMap<String, HashMap<String, Task>>>>,
 }
 
 impl TaskStorage {
@@ -62,8 +54,9 @@ impl TaskStorage {
     }
 
     /// Returns `None` when a task with the same title exists.
-    fn create_task(&self, req: CreateTaskRequest) -> Option<Task> {
+    fn create_task(&self, user: &str, req: CreateTaskRequest) -> Option<Task> {
         let mut tasks = self.tasks.lock().unwrap();
+        let tasks = tasks.entry(user.to_string()).or_default();
         if tasks.values().any(|task| task.title == req.title) {
             return None;
         }
@@ -81,10 +74,10 @@ impl TaskStorage {
         Some(task)
     }
 
-    fn update_task(&self, req: UpdateTaskRequest) -> Option<Task> {
+    fn update_task(&self, user: &str, req: UpdateTaskRequest) -> Option<Task> {
         let mut tasks = self.tasks.lock().unwrap();
 
-        tasks.get_mut(&req.id).map(|task| {
+        tasks.get_mut(user)?.get_mut(&req.id).map(|task| {
             if let Some(title) = req.title {
                 task.title = title;
             }
@@ -102,17 +95,21 @@ impl TaskStorage {
         })
     }
 
-    fn delete_task(&self, id: String) -> bool {
-        self.tasks.lock().unwrap().remove(&id).is_some()
+    fn delete_task(&self, user: &str, id: String) -> bool {
+        let mut tasks = self.tasks.lock().unwrap();
+        tasks
+            .get_mut(user)
+            .is_some_and(|tasks| tasks.remove(&id).is_some())
     }
 
-    fn get_task(&self, id: String) -> Option<Task> {
-        self.tasks.lock().unwrap().get(&id).cloned()
+    fn get_task(&self, user: &str, id: String) -> Option<Task> {
+        self.tasks.lock().unwrap().get(user)?.get(&id).cloned()
     }
 
-    fn list_tasks(&self) -> TaskListResponse {
+    fn list_tasks(&self, user: &str) -> TaskListResponse {
         let tasks = self.tasks.lock().unwrap();
-        let task_vec: Vec<Task> = tasks.values().cloned().collect();
+        let tasks = tasks.get(user).into_iter().flat_map(HashMap::values);
+        let task_vec: Vec<Task> = tasks.cloned().collect();
         let total = task_vec.len();
 
         TaskListResponse {
@@ -121,13 +118,18 @@ impl TaskStorage {
         }
     }
 
-    fn get_stats(&self) -> DashboardStats {
+    fn get_stats(&self, user: &str) -> DashboardStats {
         let tasks = self.tasks.lock().unwrap();
+        let tasks: Vec<&Task> = tasks
+            .get(user)
+            .into_iter()
+            .flat_map(HashMap::values)
+            .collect();
         let total_tasks = tasks.len();
-        let completed_tasks = tasks.values().filter(|t| t.completed).count();
+        let completed_tasks = tasks.iter().filter(|t| t.completed).count();
         let pending_tasks = total_tasks - completed_tasks;
         let high_priority_tasks = tasks
-            .values()
+            .iter()
             .filter(|t| matches!(t.priority, TaskPriority::High))
             .count();
 
@@ -149,7 +151,6 @@ impl MyServiceTrait for MyServiceImpl {
         &self,
         request: SignInRequest,
     ) -> Result<SignInResponse, Box<dyn std::error::Error + Send + Sync>> {
-        println!("{request:?}");
         match request {
             SignInRequest::WithCredentials { username, password } => {
                 if username == "admin" && password == "secret" {
@@ -189,53 +190,57 @@ impl MyServiceTrait for MyServiceImpl {
 
     async fn list_tasks(
         &self,
-        _user: &AuthenticatedUser,
+        user: &AuthenticatedUser,
         _request: (),
     ) -> Result<TaskListResponse, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(self.storage.list_tasks())
+        Ok(self.storage.list_tasks(&user.user_id))
     }
 
     async fn create_task(
         &self,
-        _user: &AuthenticatedUser,
+        user: &AuthenticatedUser,
         request: CreateTaskRequest,
     ) -> Result<Task, Box<dyn std::error::Error + Send + Sync>> {
-        self.storage.create_task(request).ok_or_else(|| {
-            // A public error reaches the client with its code and message.
-            Box::new(PublicRpcError::new(
-                1001,
-                "A task with this title already exists",
-            )) as Box<dyn std::error::Error + Send + Sync>
-        })
+        self.storage
+            .create_task(&user.user_id, request)
+            .ok_or_else(|| {
+                // A public error reaches the client with its code and message.
+                Box::new(PublicRpcError::new(
+                    1001,
+                    "A task with this title already exists",
+                )) as Box<dyn std::error::Error + Send + Sync>
+            })
     }
 
     async fn update_task(
         &self,
-        _user: &AuthenticatedUser,
+        user: &AuthenticatedUser,
         request: UpdateTaskRequest,
     ) -> Result<Task, Box<dyn std::error::Error + Send + Sync>> {
-        self.storage.update_task(request).ok_or_else(|| {
-            Box::new(std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                "Task not found",
-            )) as Box<dyn std::error::Error + Send + Sync>
-        })
+        self.storage
+            .update_task(&user.user_id, request)
+            .ok_or_else(|| {
+                Box::new(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "Task not found",
+                )) as Box<dyn std::error::Error + Send + Sync>
+            })
     }
 
     async fn delete_task(
         &self,
-        _user: &AuthenticatedUser,
+        user: &AuthenticatedUser,
         id: String,
     ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(self.storage.delete_task(id))
+        Ok(self.storage.delete_task(&user.user_id, id))
     }
 
     async fn get_task(
         &self,
-        _user: &AuthenticatedUser,
+        user: &AuthenticatedUser,
         id: String,
     ) -> Result<Option<Task>, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(self.storage.get_task(id))
+        Ok(self.storage.get_task(&user.user_id, id))
     }
 
     async fn get_profile(
@@ -278,10 +283,10 @@ impl MyServiceTrait for MyServiceImpl {
 
     async fn get_dashboard_stats(
         &self,
-        _user: &AuthenticatedUser,
+        user: &AuthenticatedUser,
         _request: (),
     ) -> Result<DashboardStats, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(self.storage.get_stats())
+        Ok(self.storage.get_stats(&user.user_id))
     }
 }
 
@@ -394,14 +399,11 @@ mod tests {
     }
 
     fn auth_user(user_id: &str, permissions: &[&str]) -> AuthenticatedUser {
-        AuthenticatedUser {
-            user_id: user_id.to_string(),
-            permissions: permissions
+        AuthenticatedUser::new(user_id).with_permissions(
+            permissions
                 .iter()
-                .map(|permission| (*permission).to_string())
-                .collect(),
-            metadata: None,
-        }
+                .map(|permission| (*permission).to_string()),
+        )
     }
 
     #[tokio::test]
@@ -571,6 +573,43 @@ mod tests {
             .await
             .expect("stats after delete");
         assert_eq!(after_delete.total_tasks, 1);
+    }
+
+    #[tokio::test]
+    async fn nobody_reaches_the_tasks_of_another_user() {
+        let service = service();
+        let [alice, bob] = ["alice", "bob"].map(|name| auth_user(name, &["user"]));
+        let request = CreateTaskRequest {
+            title: "Private".to_string(),
+            description: String::new(),
+            priority: TaskPriority::High,
+        };
+        let task = service.create_task(&alice, request.clone()).await.unwrap();
+
+        assert_eq!(service.list_tasks(&bob, ()).await.unwrap().total, 0);
+        let stats = service.get_dashboard_stats(&bob, ()).await.unwrap();
+        assert_eq!(stats.total_tasks, 0);
+        let update = UpdateTaskRequest {
+            id: task.id.clone(),
+            title: Some("Taken".to_string()),
+            description: None,
+            completed: None,
+            priority: None,
+        };
+        assert!(service.update_task(&bob, update).await.is_err());
+        assert!(!service.delete_task(&bob, task.id.clone()).await.unwrap());
+        assert!(
+            service
+                .get_task(&bob, task.id.clone())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        // Not even that Alice has a task with this title.
+        service.create_task(&bob, request).await.unwrap();
+
+        let kept = service.get_task(&alice, task.id).await.unwrap().unwrap();
+        assert_eq!(kept.title, "Private");
     }
 
     #[tokio::test]

@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [master, main]
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
@@ -178,6 +181,30 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  multi-instance:
+    name: several instances on one database
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v6.0.2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Stop, kill and disconnect server processes
+        run: cargo test -p multi-instance-example --locked -- --ignored
+        env:
+          DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres
+
   msrv:
     name: Minimum Rust version
     runs-on: ubuntu-latest
@@ -221,7 +248,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Check macro crates without defaults
-        run: cargo check -p ras-rest-macro -p ras-jsonrpc-macro -p ras-jsonrpc-bidirectional-macro -p ras-file-macro --no-default-features --locked
+        run: cargo check -p ras-rest-macro -p ras-jsonrpc-macro -p ras-jsonrpc-bidirectional-macro -p ras-file-macro -p ras-channel-macro --no-default-features --locked
 
       - name: Check REST macro server-only
         run: cargo check -p ras-rest-macro --no-default-features --features server --locked
@@ -246,6 +273,27 @@ jobs:
 
       - name: Check bidirectional WASM client
         run: cargo check -p ras-jsonrpc-bidirectional-client --no-default-features --features wasm --target wasm32-unknown-unknown --locked
+
+      - name: Check channel macro server-only
+        run: cargo check -p ras-channel-macro --no-default-features --features server --locked
+
+      - name: Check channel macro client-only
+        run: cargo check -p ras-channel-macro --no-default-features --features client --locked
+
+      - name: Check channel runtime without features
+        run: cargo check -p ras-channel-core --locked
+
+      - name: Check channel server
+        run: cargo check -p ras-channel-core --features server --locked
+
+      - name: Check channel native client
+        run: cargo check -p ras-channel-core --features client --locked
+
+      - name: Check channel native client with an external TLS crypto provider
+        run: cargo check -p ras-channel-core --features rustls-no-provider --locked
+
+      - name: Check channel WASM client
+        run: cargo check -p ras-channel-core --features client --target wasm32-unknown-unknown --locked
 
       - name: Check example API crates without defaults
         run: cargo check -p basic-jsonrpc-api -p rest-api -p file-service-api -p bidirectional-chat-api -p oauth2-demo-api --no-default-features --locked

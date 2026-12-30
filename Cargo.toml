@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/channel/*",
     "crates/core/*",
     "crates/identity/*",
     "crates/observability/*",
@@ -16,6 +17,8 @@ members = [
     "examples/file-service-example",
     "examples/file-service-wasm/file-service-api",
     "examples/file-service-wasm/file-service-backend",
+    "examples/multi-instance",
+    "examples/multi-tenant",
     "examples/oauth2-demo/*",
     "examples/rest-wasm-example/rest-api",
     "examples/rest-wasm-example/rest-backend",

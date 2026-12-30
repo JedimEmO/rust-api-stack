@@ -31,7 +31,7 @@ use bytes::Bytes;
 use futures_core::Stream;
 use futures_util::StreamExt;
 use http::{HeaderMap, HeaderValue, StatusCode, header};
-use ras_auth_core::AuthenticatedUser;
+use ras_auth_core::{AccessError, AuthenticatedUser, AuthorizeError};
 use thiserror::Error;
 
 pub use bytes;
@@ -100,6 +100,42 @@ pub enum FileError {
     /// An unspecified server-side failure. `500`.
     #[error("Internal server error")]
     Internal,
+    /// Something the server depends on, such as the store that knows the sessions, did not
+    /// answer. `503`.
+    #[error("Service unavailable")]
+    Unavailable,
+}
+
+/// The answer to a rejection by the shared authorization pipeline, with the status of
+/// [`AuthorizeError::status`].
+///
+/// The detail is dropped here. The generated server logs it first, with
+/// [`AuthorizeError::log`].
+impl From<AuthorizeError> for FileError {
+    fn from(error: AuthorizeError) -> Self {
+        match error.status() {
+            StatusCode::UNAUTHORIZED => Self::Unauthorized,
+            StatusCode::FORBIDDEN => Self::Forbidden,
+            StatusCode::SERVICE_UNAVAILABLE => Self::Unavailable,
+            _ => Self::Internal,
+        }
+    }
+}
+
+/// The answer to a denied access check: [`FileError::NotFound`],
+/// [`FileError::Forbidden`], or [`FileError::Internal`] for a check that could
+/// not be made and for any outcome this crate does not know.
+///
+/// The cause of an internal error is dropped here. The generated server logs it
+/// first; a handler that converts one itself logs it too.
+impl From<AccessError> for FileError {
+    fn from(error: AccessError) -> Self {
+        match error {
+            AccessError::NotFound => Self::NotFound,
+            AccessError::Forbidden => Self::Forbidden,
+            _ => Self::Internal,
+        }
+    }
 }
 
 impl FileError {
@@ -117,6 +153,7 @@ impl FileError {
             Self::PreconditionFailed(_) => StatusCode::PRECONDITION_FAILED,
             Self::UploadFailed(_) => StatusCode::BAD_REQUEST,
             Self::DownloadFailed(_) | Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
 
@@ -139,6 +176,24 @@ impl FileError {
             Self::NotFound => "File not found".to_string(),
             Self::UploadFailed(_) => "Upload failed".to_string(),
             Self::DownloadFailed(_) | Self::Internal => "Internal server error".to_string(),
+            Self::Unavailable => "Service unavailable".to_string(),
+        }
+    }
+
+    /// Logs a failure whose detail [`FileError::client_message`] keeps from the client. An error
+    /// that the client sees in full is not logged.
+    ///
+    /// The generated server calls this for every error of a handler or an upload.
+    pub fn log_hidden(&self) {
+        if matches!(
+            self,
+            Self::UploadFailed(_) | Self::DownloadFailed(_) | Self::Internal | Self::Unavailable
+        ) {
+            tracing::error!(
+                status = self.status().as_u16(),
+                error = %sanitize_log_detail(&self.to_string()),
+                "file request failed"
+            );
         }
     }
 
@@ -844,5 +899,15 @@ mod tests {
             disposition("a\r\nSet-Cookie: x.txt"),
             "attachment; filename=\"aSet-Cookie: x.txt\"; filename*=UTF-8''aSet-Cookie%3A%20x.txt"
         );
+    }
+
+    #[test]
+    fn access_errors_map_to_statuses_and_hide_the_cause() {
+        let status = |error: AccessError| FileError::from(error).status().as_u16();
+        assert_eq!(status(AccessError::NotFound), 404);
+        assert_eq!(status(AccessError::Forbidden), 403);
+        let failed = FileError::from(AccessError::internal("password=hunter2"));
+        assert_eq!(failed.status().as_u16(), 500);
+        assert!(!failed.client_message().contains("hunter2"));
     }
 }

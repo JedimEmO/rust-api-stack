@@ -50,6 +50,8 @@ pub fn generate_openapi_code(
         let permissions = permissions_for_openapi(&endpoint.auth);
         let permission_groups = permission_groups_for_openapi(&endpoint.auth);
         let permission_groups_tokens = permission_groups_tokens(&permission_groups);
+        let access = service_def.access.spec_access(endpoint.guard());
+        let tenant_required = service_def.access.requires_tenant(endpoint.guard());
 
         let path_params = endpoint.path_params.iter().map(|param| {
             let name = param.name.to_string();
@@ -82,6 +84,8 @@ pub fn generate_openapi_code(
                         auth_optional: #auth_optional,
                         permissions: vec![#(#permissions.to_string()),*],
                         permission_groups: #permission_groups_tokens,
+                        access: #access,
+ tenant_required: #tenant_required,
                         path_params: vec![#(#path_params),*],
                         response_type_name: Some(#response_type_name.to_string()),
                         max_total_bytes: #max_total,
@@ -104,6 +108,8 @@ pub fn generate_openapi_code(
                         auth_optional: #auth_optional,
                         permissions: vec![#(#permissions.to_string()),*],
                         permission_groups: #permission_groups_tokens,
+                        access: #access,
+ tenant_required: #tenant_required,
                         path_params: vec![#(#path_params),*],
                         response_type_name: None,
                         max_total_bytes: None,
@@ -138,6 +144,9 @@ pub fn generate_openapi_code(
             auth_optional: bool,
             permissions: Vec<String>,
             permission_groups: Vec<Vec<String>>,
+            /// The resource and action the server checks before the handler.
+            access: Option<(&'static str, &'static str)>,
+            tenant_required: bool,
             path_params: Vec<(String, String)>,
             response_type_name: Option<String>,
             max_total_bytes: Option<u64>,
@@ -318,6 +327,18 @@ pub fn generate_openapi_code(
                         "412": { "description": "Precondition failed" },
                         "500": { "description": "Internal server error" }
                     });
+                }
+
+                if endpoint.tenant_required {
+                    operation["x-tenant-required"] = json!(true);
+                }
+
+                if let Some((resource, action)) = endpoint.access {
+                    operation["x-resource-access"] = json!({ "resource": resource, "action": action });
+                    // A download already lists its 404.
+                    if operation["responses"].get("404").is_none() {
+                        operation["responses"]["404"] = json!({ "description": "Not found" });
+                    }
                 }
 
                 if endpoint.auth_required {
