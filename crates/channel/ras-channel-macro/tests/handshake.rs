@@ -5,6 +5,7 @@ mod support;
 use futures_util::{SinkExt, StreamExt};
 use ras_auth_core::AuthCookieConfig;
 use ras_channel_core::{ChannelConfig, ClientError, CloseReason};
+use std::time::Duration;
 use support::*;
 use tokio_tungstenite::{
     connect_async,
@@ -282,4 +283,45 @@ async fn the_client_does_not_show_its_token() {
     let app = App::start().await;
     let client = app.client(Some("secret-token"));
     assert!(!format!("{client:?}").contains("secret-token"));
+}
+
+/// The library answers every ping, and keeps the answers in memory until the client takes them.
+#[tokio::test]
+async fn a_client_that_pings_and_never_reads_does_not_fill_the_memory() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let app = App::start_with(|builder| {
+        let mut config = ras_channel_core::ChannelConfig::default();
+        config.write_timeout = Duration::from_millis(500);
+        builder.config(config)
+    })
+    .await;
+    let mut socket = tokio::net::TcpStream::connect(app.address).await.unwrap();
+    let request = format!(
+        "GET /api/echo HTTP/1.1\r\nHost: {}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+         Sec-WebSocket-Protocol: ras-channel\r\n\r\n",
+        app.address
+    );
+    socket.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = [0; 12];
+    socket.read_exact(&mut answer).await.unwrap();
+    assert_eq!(&answer, b"HTTP/1.1 101");
+
+    let mut pings = Vec::new();
+    for _ in 0..500 {
+        pings.extend_from_slice(&[0x89, 0x80 | 125, 0, 0, 0, 0]);
+        pings.extend_from_slice(&[b'x'; 125]);
+    }
+    let flood = async {
+        // The buffers of the operating system take a few megabytes.
+        for sent in (0..100 << 20).step_by(pings.len()) {
+            if socket.write_all(&pings).await.is_err() {
+                return sent;
+            }
+        }
+        panic!("the server took everything");
+    };
+    let ended = tokio::time::timeout(Duration::from_secs(20), flood).await;
+    ended.expect("the connection was not closed");
 }

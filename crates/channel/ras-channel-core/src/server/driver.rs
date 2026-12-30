@@ -9,11 +9,16 @@ use axum::extract::ws::{CloseFrame, Message};
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use ras_auth_core::{Caller, sanitize_log_detail};
 use serde::{Serialize, de::DeserializeOwned};
-use std::{fmt::Display, future::Future, pin::pin, sync::Arc, time::Duration};
+use std::{error::Error, future::Future, pin::pin, sync::Arc, time::Duration};
 use tokio::{
     sync::{RwLock, mpsc},
     time::{Instant, MissedTickBehavior, interval_at, sleep, sleep_until, timeout, timeout_at},
 };
+use tokio_tungstenite::tungstenite::{self, error::ProtocolError};
+
+/// How long a client gets to answer the close frame. Closing the socket before that could reset
+/// the connection, and the client would not learn the reason.
+const LINGER: Duration = Duration::from_secs(1);
 
 /// The checks of one connection, as the generated server implements them.
 pub trait Guard: Send + Sync + 'static {
@@ -67,17 +72,20 @@ enum Stop {
 /// The handler runs next to the socket and never blocks it: pings, rechecks and outgoing messages
 /// go on while it waits for something. All of it is one task, so dropping this future drops the
 /// handler too.
+///
+/// `checked_at` is when the caller was identified. The first recheck counts from there.
 pub async fn run<G, S, E, H, F>(
     socket: S,
     guard: G,
     caller: Caller,
+    checked_at: Instant,
     config: &ChannelConfig,
     shutdown: &Shutdown,
     handler: H,
 ) where
     G: Guard,
     S: Stream<Item = Result<Message, E>> + Sink<Message, Error = E> + Send,
-    E: Display + Send,
+    E: Error + Send + 'static,
     H: FnOnce(Channel<G::Incoming, G::Outgoing>) -> F,
     F: Future<Output = ChannelResult> + Send,
 {
@@ -90,20 +98,21 @@ pub async fn run<G, S, E, H, F>(
     tracing::info!(operation, user, "channel opened");
 
     let (mut sink, mut stream) = socket.split();
-    // One message at a time: it is checked right before the handler can take it, not while the
-    // handler is still busy with many others.
+    // One message at a time, so at most one is checked while the handler is still busy.
     let (to_handler, inbox) = mpsc::channel(1);
     let (queue, mut outbox) = mpsc::channel(config.queue);
     let (refusals, mut refused) = mpsc::channel(1);
+    let (pinged, mut pongs) = mpsc::channel(1);
     let sender = ChannelSender::new(queue);
     let closing = sender.closing();
     let caller = RwLock::new(Arc::new(caller));
     let mut handler = pin!(handler(Channel::new(inbox, sender)));
 
     let stop = {
-        let recheck = recheck(&guard, &caller, config);
-        let read = read(&guard, &caller, &mut stream, to_handler, refusals, config);
-        let write = write::<G, _>(&mut sink, &mut outbox, &mut refused, config);
+        let recheck = recheck(&guard, &caller, checked_at, config);
+        let answers = Answers { refusals, pinged };
+        let read = read(&guard, &caller, &mut stream, to_handler, answers, config);
+        let write = write::<G, _>(&mut sink, &mut outbox, &mut refused, &mut pongs, config);
         tokio::select! {
             // A connection that lost its access closes before anything else happens on it.
             biased;
@@ -129,7 +138,9 @@ pub async fn run<G, S, E, H, F>(
         closing.cancel();
     }
     let drain = matches!(stop, Stop::Handler(_) | Stop::Requested | Stop::Shutdown);
-    let hang_up = async {
+    // Takes both halves, so the socket is gone when this is done, and not when the handler is.
+    let hang_up = async move {
+        let (mut sink, mut stream) = (sink, stream);
         if reason == CloseReason::Lost {
             return;
         }
@@ -147,8 +158,10 @@ pub async fn run<G, S, E, H, F>(
             sink.send(Message::Close(Some(frame))).await?;
             sink.close().await
         };
-        // Either way the socket is dropped after this.
-        let _ = timeout(config.write_timeout, goodbye).await;
+        if let Ok(Ok(())) = timeout(config.write_timeout, goodbye).await {
+            let answer = async { while let Some(Ok(_)) = stream.next().await {} };
+            let _ = timeout(LINGER, answer).await;
+        }
     };
     let clean_up = async {
         if let Stop::Handler(_) = stop {
@@ -189,11 +202,11 @@ fn reason_for(operation: &str, user: &str, result: &ChannelResult) -> CloseReaso
 async fn recheck<G: Guard>(
     guard: &G,
     caller: &RwLock<Arc<Caller>>,
+    // What is known about the session is as old as the start of the check that told it.
+    mut checked_at: Instant,
     config: &ChannelConfig,
 ) -> CloseReason {
     let every = config.recheck_every;
-    // What is known about the session is as old as the start of the check that told it.
-    let mut checked_at = Instant::now();
     loop {
         sleep_until(checked_at + between(every / 2, every * 3 / 4)).await;
         let deadline = checked_at + every + config.outage_grace;
@@ -225,19 +238,42 @@ async fn recheck<G: Guard>(
     }
 }
 
+/// Whether a read failed because the connection is gone, and not because of what the client sent.
+fn is_lost(error: &(dyn Error + 'static)) -> bool {
+    use tungstenite::Error::{AlreadyClosed, ConnectionClosed, Io, Protocol};
+    match error.downcast_ref() {
+        Some(
+            Io(_)
+            | ConnectionClosed
+            | AlreadyClosed
+            | Protocol(ProtocolError::ResetWithoutClosingHandshake),
+        ) => true,
+        Some(_) => false,
+        // axum wraps the error of the library.
+        None => error.source().is_some_and(is_lost),
+    }
+}
+
+/// What the reader asks the writer to send.
+struct Answers<M> {
+    refusals: mpsc::Sender<M>,
+    /// The library queued the answer to a ping, and it has to leave.
+    pinged: mpsc::Sender<()>,
+}
+
 /// Reads messages, checks each, and passes it to the handler.
 async fn read<G, S, E>(
     guard: &G,
     caller: &RwLock<Arc<Caller>>,
     stream: &mut S,
     to_handler: mpsc::Sender<G::Incoming>,
-    refusals: mpsc::Sender<G::Outgoing>,
+    answers: Answers<G::Outgoing>,
     config: &ChannelConfig,
 ) -> Stop
 where
     G: Guard,
     S: Stream<Item = Result<Message, E>> + Unpin,
-    E: Display,
+    E: Error + 'static,
 {
     loop {
         // The clock runs only while the server listens. A handler that is slow to take a message
@@ -245,6 +281,7 @@ where
         let frame = match timeout(config.idle_timeout, stream.next()).await {
             Err(_) => return Stop::Cut(CloseReason::Idle),
             Ok(None) => return Stop::Lost,
+            Ok(Some(Err(error))) if is_lost(&error) => return Stop::Lost,
             Ok(Some(Err(error))) => {
                 tracing::warn!(
                     operation = G::OPERATION,
@@ -253,7 +290,14 @@ where
                 );
                 return Stop::Cut(CloseReason::Unreadable);
             }
-            Ok(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => continue,
+            Ok(Some(Ok(Message::Pong(_)))) => continue,
+            Ok(Some(Ok(Message::Ping(_)))) => {
+                // The library queues an answer to every ping it reads, without a limit. So nothing
+                // more is read until the answer is out: a client that sends pings and does not read
+                // would fill the memory.
+                let _ = answers.pinged.send(()).await;
+                continue;
+            }
             Ok(Some(Ok(Message::Close(_)))) => return Stop::ClosedByClient,
             Ok(Some(Ok(Message::Text(text)))) => Frame::Text(text.as_str().to_owned()),
             Ok(Some(Ok(Message::Binary(bytes)))) => Frame::Binary(bytes),
@@ -286,18 +330,19 @@ where
         match G::refuse(refusal) {
             Some(message) => {
                 // The writer keeps the receiver for as long as this runs.
-                let _ = refusals.send(message).await;
+                let _ = answers.refusals.send(message).await;
             }
             None => return Stop::Cut(CloseReason::NothingAccepted),
         }
     }
 }
 
-/// Writes queued messages, refusals and pings.
+/// Writes queued messages, refusals, pings and the answers to pings.
 async fn write<G, S>(
     sink: &mut S,
     outbox: &mut mpsc::Receiver<G::Outgoing>,
     refused: &mut mpsc::Receiver<G::Outgoing>,
+    pongs: &mut mpsc::Receiver<()>,
     config: &ChannelConfig,
 ) -> Stop
 where
@@ -311,24 +356,35 @@ where
             Some(message) = outbox.recv() => encode::<G>(&message),
             Some(message) = refused.recv() => encode::<G>(&message),
             _ = pings.tick() => Some(Message::Ping(Default::default())),
+            Some(()) = pongs.recv() => {
+                match timeout(config.write_timeout, sink.flush()).await {
+                    Ok(Ok(())) => continue,
+                    Ok(Err(_)) => return given_up().await,
+                    Err(_) => return stopped_reading::<G>(),
+                }
+            }
         };
         let Some(message) = message else {
             return Stop::Cut(CloseReason::Failed);
         };
         match timeout(config.write_timeout, sink.send(message)).await {
             Ok(Ok(())) => {}
-            Ok(Err(_)) => {
-                // Writing fails as soon as the client closed. The reader knows whether it said
-                // goodbye, and gets a moment to say so.
-                sleep(Duration::from_secs(1)).await;
-                return Stop::Lost;
-            }
-            Err(_) => {
-                tracing::warn!(operation = G::OPERATION, "a channel client stopped reading");
-                return Stop::Lost;
-            }
+            Ok(Err(_)) => return given_up().await,
+            Err(_) => return stopped_reading::<G>(),
         }
     }
+}
+
+/// Writing fails as soon as the client closed. The reader knows whether it said goodbye, and gets
+/// a moment to say so.
+async fn given_up() -> Stop {
+    sleep(Duration::from_secs(1)).await;
+    Stop::Lost
+}
+
+fn stopped_reading<G: Guard>() -> Stop {
+    tracing::warn!(operation = G::OPERATION, "a channel client stopped reading");
+    Stop::Lost
 }
 
 fn encode<G: Guard>(message: &G::Outgoing) -> Option<Message> {

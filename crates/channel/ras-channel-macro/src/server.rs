@@ -327,6 +327,7 @@ impl<'a> ChannelCode<'a> {
                 let service = ::std::sync::Arc::clone(&state.service);
                 handshake
                     .accept(move |session, caller, config, shutdown| move |socket| async move {
+                        let checked_at = session.identified_at();
                         let guard = #guard_type {
                             service: ::std::sync::Arc::clone(&service),
                             session,
@@ -339,6 +340,7 @@ impl<'a> ChannelCode<'a> {
                             socket,
                             guard,
                             connected,
+                            checked_at,
                             &config,
                             &shutdown,
                             |channel| service.#method(

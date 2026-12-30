@@ -301,6 +301,7 @@ Before the connection opens, the request goes through the same steps as a REST r
 Then for each message: it is within the size limit, it decodes,
 the caller holds its permissions, and `authorize_<resource>` agrees.
 That is one call to your service for each such message.
+It happens when the message arrives; one message can then wait until the handler calls `recv` again.
 Use `access: channel` for frequent messages that need no check of their own, such as a cursor.
 
 While the channel is open, the server authenticates the caller again and repeats the check of the channel,

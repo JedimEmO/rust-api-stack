@@ -24,6 +24,7 @@ use ras_auth_core::{
 };
 use serde::de::DeserializeOwned;
 use std::{future::Future, sync::Arc};
+use tokio::time::Instant;
 
 /// Bytes to read from a connection at once.
 const READ_BUFFER: usize = 4 * 1024;
@@ -99,6 +100,7 @@ impl ChannelServer {
             // The provider sees these again at every recheck.
             extensions: parts.extensions.clone(),
             requirement,
+            identified_at: Instant::now(),
         };
         let caller = session.identify().await.map_err(|error| {
             error.log();
@@ -202,9 +204,15 @@ pub struct Session {
     credentials: HeaderMap,
     extensions: Extensions,
     requirement: Requirement,
+    identified_at: Instant,
 }
 
 impl Session {
+    /// When the caller was identified for the first time.
+    pub fn identified_at(&self) -> Instant {
+        self.identified_at
+    }
+
     /// A WebSocket request is a GET, so the pipeline asks for no CSRF token. The origin check on
     /// the cookies takes its place.
     const METHOD: &'static str = "GET";

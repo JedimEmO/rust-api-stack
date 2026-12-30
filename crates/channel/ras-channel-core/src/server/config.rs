@@ -77,6 +77,10 @@ impl ChannelConfig {
         if let Some((_, problem)) = durations.iter().find(|(value, _)| value.is_zero()) {
             return Err(problem);
         }
+        const YEAR: Duration = Duration::from_secs(365 * 24 * 3600);
+        if self.recheck_every.max(self.outage_grace) > YEAR {
+            return Err("recheck_every or outage_grace is longer than a year");
+        }
         if self.queue == 0 {
             return Err("queue is zero");
         }
@@ -97,7 +101,8 @@ mod tests {
     #[test]
     fn the_default_is_valid_and_each_bad_value_is_refused() {
         assert_eq!(ChannelConfig::default().validate(), Ok(()));
-        let bad: [fn(&mut ChannelConfig); 6] = [
+        let bad: [fn(&mut ChannelConfig); 7] = [
+            |config| config.outage_grace = Duration::MAX,
             |config| config.recheck_every = Duration::ZERO,
             |config| config.ping_every = Duration::ZERO,
             |config| config.write_timeout = Duration::ZERO,

@@ -122,38 +122,49 @@ fn user(name: &str) -> Caller {
 
 /// The server's end of the socket. `write` fails or stalls when the client's end says so.
 struct Socket {
-    read: pipe::UnboundedReceiver<Result<Message, String>>,
+    read: pipe::UnboundedReceiver<Result<Message, tungstenite::Error>>,
     write: pipe::Sender<Message>,
 }
 
 impl Stream for Socket {
-    type Item = Result<Message, String>;
+    type Item = Result<Message, tungstenite::Error>;
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         self.read.poll_next_unpin(cx)
     }
 }
 
 impl Sink<Message> for Socket {
-    type Error = String;
-    fn poll_ready(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), String>> {
-        self.write.poll_ready(cx).map_err(|error| error.to_string())
+    type Error = tungstenite::Error;
+    fn poll_ready(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Result<(), tungstenite::Error>> {
+        self.write
+            .poll_ready(cx)
+            .map_err(|_| tungstenite::Error::ConnectionClosed)
     }
-    fn start_send(mut self: Pin<&mut Self>, message: Message) -> Result<(), String> {
+    fn start_send(mut self: Pin<&mut Self>, message: Message) -> Result<(), tungstenite::Error> {
         self.write
             .start_send(message)
-            .map_err(|error| error.to_string())
+            .map_err(|_| tungstenite::Error::ConnectionClosed)
     }
-    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), String>> {
+    fn poll_flush(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+    ) -> Poll<Result<(), tungstenite::Error>> {
         Poll::Ready(Ok(()))
     }
-    fn poll_close(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), String>> {
+    fn poll_close(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+    ) -> Poll<Result<(), tungstenite::Error>> {
         Poll::Ready(Ok(()))
     }
 }
 
 /// The client's end, and the task of the connection.
 struct Client {
-    write: Option<pipe::UnboundedSender<Result<Message, String>>>,
+    write: Option<pipe::UnboundedSender<Result<Message, tungstenite::Error>>>,
     read: pipe::Receiver<Message>,
     connection: JoinHandle<()>,
 }
@@ -188,7 +199,17 @@ impl Client {
         let open = shutdown.enter().expect("the server stops");
         let connection = tokio::spawn(async move {
             let _open = open;
-            run(socket, guard, user("alice"), &config, &shutdown, handler).await;
+            let now = Instant::now();
+            run(
+                socket,
+                guard,
+                user("alice"),
+                now,
+                &config,
+                &shutdown,
+                handler,
+            )
+            .await;
         });
         Self {
             write: Some(write),
@@ -197,7 +218,7 @@ impl Client {
         }
     }
 
-    fn send_raw(&self, message: Result<Message, String>) {
+    fn send_raw(&self, message: Result<Message, tungstenite::Error>) {
         self.write
             .as_ref()
             .unwrap()
@@ -679,7 +700,8 @@ async fn a_client_that_stops_reading_is_disconnected() {
 
 #[tokio::test(start_paused = true)]
 async fn the_handler_gets_the_last_message_after_the_client_left() {
-    for goodbye in [true, false] {
+    let lost = tungstenite::Error::from(ProtocolError::ResetWithoutClosingHandshake);
+    for ending in [Some(Ok(Message::Close(None))), Some(Err(lost)), None] {
         let (received, mut inbox) = mpsc::channel::<Option<In>>(4);
         let mut client = Client::connect(
             FakeGuard::default(),
@@ -696,8 +718,8 @@ async fn the_handler_gets_the_last_message_after_the_client_left() {
             },
         );
         client.say("last");
-        if goodbye {
-            client.send_raw(Ok(Message::Close(None)));
+        if let Some(ending) = ending {
+            client.send_raw(ending);
         }
         client.write = None;
         assert_eq!(inbox.recv().await, Some(Some(In::Say("last".into()))));
@@ -710,7 +732,7 @@ async fn the_handler_gets_the_last_message_after_the_client_left() {
 #[tokio::test(start_paused = true)]
 async fn an_unreadable_frame_closes_the_connection() {
     let mut client = Client::connect(FakeGuard::default(), ChannelConfig::default(), echo);
-    client.send_raw(Err("message too long".to_string()));
+    client.send_raw(Err(ProtocolError::InvalidOpcode(3).into()));
     assert_eq!(client.next().await, Err(CloseReason::Unreadable));
 }
 

@@ -17,7 +17,7 @@ all-features = true
 [features]
 default = []
 # Serve channels from an axum router.
-server = ["dep:axum", "dep:tokio", "dep:tokio-util"]
+server = ["dep:axum", "dep:tokio", "dep:tokio-tungstenite", "dep:tokio-util"]
 # Open channels, natively over `ws://` and in a browser over what the browser supports.
 client = ["dep:ras-transport-core", "dep:tokio-tungstenite", "dep:tokio", "dep:js-sys", "dep:wasm-bindgen", "dep:web-sys"]
 # `wss://` in the native client, with the Mozilla root certificates and the ring crypto provider.
